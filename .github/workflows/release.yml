@@ -105,27 +105,38 @@ jobs:
               -H "Content-Type: application/octet-stream" --input "$1" > /dev/null
             echo "uploaded $2"
           }
-          first() { find src-tauri/target -path "$1" -type f | head -1; }
+          # Only the finished installers, named like Hearsay_0.1.0_..., never
+          # the helper tools that sit next to them while bundling.
+          first() { find src-tauri/target -maxdepth 6 -path "*/release/bundle/$1/*" -type f -name "$2" | head -1; }
           case "$RUNNER_OS" in
-            macOS)   upload "$(first '*release/bundle/dmg/*.dmg')" "Hearsay_$NAME.dmg" ;;
-            Windows) upload "$(first '*release/bundle/nsis/*-setup.exe')" "Hearsay_$NAME-setup.exe" ;;
+            macOS)   upload "$(first dmg 'Hearsay_*.dmg')" "Hearsay_$NAME.dmg" ;;
+            Windows) upload "$(first nsis 'Hearsay_*-setup.exe')" "Hearsay_$NAME-setup.exe" ;;
             Linux)
-              upload "$(first '*release/bundle/appimage/*.AppImage')" "Hearsay_$NAME.AppImage"
-              upload "$(first '*release/bundle/deb/*.deb')" "Hearsay_$NAME.deb"
-              upload "$(first '*release/bundle/rpm/*.rpm')" "Hearsay_$NAME.rpm" ;;
+              upload "$(first appimage 'Hearsay_*.AppImage')" "Hearsay_$NAME.AppImage"
+              upload "$(first deb 'Hearsay_*.deb')" "Hearsay_$NAME.deb"
+              upload "$(first rpm 'Hearsay-*.rpm')" "Hearsay_$NAME.rpm" ;;
           esac
 
   verify:
     needs: [create-release, build]
     runs-on: ubuntu-latest
     steps:
-      - name: Check latest.json lists every platform
+      - name: Check latest.json and point it at the public download links
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ID: ${{ needs.create-release.outputs.id }}
+          TAG: ${{ github.ref_name }}
         run: |
-          url=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[] | select(.name == "latest.json") | .url')
-          gh api -H "Accept: application/octet-stream" "$url" > latest.json
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p latest.json -O latest.json
           jq '.platforms | keys' latest.json
           jq -e '.platforms | has("darwin-aarch64") and has("darwin-x86_64") and has("windows-x86_64") and has("linux-x86_64") and has("linux-aarch64")' latest.json \
             || { echo "::error::latest.json is missing a platform; re-run the failed build job before publishing"; exit 1; }
+          # A draft's files are listed under API links, which are rate limited.
+          # Swap them for the normal download links, which work once it's published.
+          gh api "repos/$GITHUB_REPOSITORY/releases/${{ needs.create-release.outputs.id }}/assets" --paginate \
+            --jq 'map({key: .url, value: .name}) | from_entries' > names.json
+          jq --slurpfile n names.json --arg base "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/" \
+            '.platforms |= map_values(.url = (if $n[0][.url] then $base + ($n[0][.url] | @uri) else .url end))' latest.json > fixed.json
+          jq -e '[.platforms[].url | startswith("https://github.com/")] | all' fixed.json
+          mv fixed.json latest.json
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" latest.json --clobber
