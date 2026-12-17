@@ -75,7 +75,7 @@ On Linux this installs the AppImage to `~/.local/bin/hearsay` and adds Hearsay t
 irm https://raw.githubusercontent.com/harshrastogii/hearsay/main/install.ps1 | iex
 ```
 
-Or download a file from [Releases](../../releases): `.dmg` for macOS (`aarch64` is Apple Silicon, `x64` is Intel), `-setup.exe` or `.msi` for Windows, and `.AppImage`, `.deb` or `.rpm` for Linux. On Linux the AppImage updates itself; if you install the `.deb` or `.rpm` instead, get new versions from Releases.
+Or download a file from [Releases](../../releases): `.dmg` for macOS (`aarch64` is Apple Silicon, `x64` is Intel), `-setup.exe` or `.msi` for Windows, and `.AppImage`, `.deb` or `.rpm` for Linux. All of them update themselves.
 
 > [!NOTE]
 > Hearsay isn't signed by Apple or Microsoft yet. On macOS, if it says it can't check the app the first time you open it, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. On Windows, if SmartScreen appears, click **More info → Run anyway**. You only need to do this once. The install commands above avoid both prompts.
