@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", monospace;
+
+  /* surfaces */
+  --color-frame: #f1f1f0;
+  --color-card: #ffffff;
+  --color-line: rgb(0 0 0 / 0.06);
+  --color-line-strong: rgb(0 0 0 / 0.1);
+  --color-hover: #f5f5f4;
+
+  /* text */
+  --color-ink: #161616;
+  --color-ink-2: #5b5b5b;
+  --color-ink-3: #9a9a99;
+  --color-ink-4: #c4c4c3;
+
+  /* signals (from the reference: soft green / soft red badges) */
+  --color-good: #2f9e5b;
+  --color-good-bg: #e4f6ea;
+  --color-good-fill: #8bd9a6;
+  --color-bad: #dd4f4a;
+  --color-bad-bg: #fce8e7;
+  --color-warn: #b7791f;
+  --color-warn-bg: #fdf3dc;
+
+  --radius-card: 16px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.03), 0 4px 16px -8px rgb(0 0 0 / 0.06);
+  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px -8px rgb(0 0 0 / 0.16), 0 0 0 1px rgb(0 0 0 / 0.05);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--color-frame);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+  input,
+  textarea,
+  .selectable {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  button {
+    cursor: default;
+  }
+  ::selection {
+    background: rgb(139 217 166 / 0.45);
+  }
+  :focus-visible {
+    outline: 2px solid rgb(22 22 22 / 0.7);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .card {
+    background: var(--color-card);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card), 0 0 0 1px var(--color-line);
+  }
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+  .press {
+    transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+  }
+  .press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .scroll-soft {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(0 0 0 / 0.12) transparent;
+  }
+
+  /* entrance used for staggered cards */
+  .rise {
+    animation: rise 420ms var(--ease-out) both;
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  /* subtle moving sheen for in-progress bars */
+  .sheen {
+    background-image: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.55) 50%, transparent 80%);
+    background-size: 200% 100%;
+    animation: sheen 1.6s linear infinite;
+  }
+  @keyframes sheen {
+    from {
+      background-position: 150% 0;
+    }
+    to {
+      background-position: -50% 0;
+    }
+  }
+
+  /* radix popper content */
+  .pop {
+    transform-origin: var(--radix-select-content-transform-origin, var(--radix-popover-content-transform-origin));
+    animation: pop-in 170ms var(--ease-out);
+  }
+  .pop[data-state="closed"] {
+    animation: pop-out 110ms ease-in forwards;
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96) translateY(-2px);
+    }
+  }
+  @keyframes pop-out {
+    to {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise,
+  .pop {
+    animation: fade 150ms ease both;
+  }
+  .sheen {
+    animation: none;
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+}

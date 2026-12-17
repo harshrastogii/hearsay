@@ -1,0 +1,379 @@
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowRight, AudioLines, FileAudio, History, Plus, RotateCcw, SlidersHorizontal, Upload, X } from "lucide-react";
+import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Results } from "../components/Results";
+import { SettingsPanel } from "../components/SettingsPanel";
+import { ProviderPicker, TopBar } from "../components/Shell";
+import { Badge, Button, useSmooth } from "../components/ui";
+import { api, audioSrc, onFileDrop, pickAudio } from "../lib/api";
+import { bytes, clock, cx, humanDuration } from "../lib/format";
+import { providerStatus, useApp } from "../lib/state";
+import type { FileInfo, Progress } from "../lib/types";
+
+const AUDIO_EXT = ["m4a", "mp3", "wav", "flac", "ogg", "oga", "opus", "webm", "mp4", "aac", "mov", "wma", "aiff", "aif"];
+
+type Phase = "idle" | "running" | "error";
+
+export function TranscribePage() {
+  const { provider, keys, checks, settingsFor, transcript, setTranscript, go, toast } = useApp();
+  const [file, setFile] = useState<FileInfo | null>(null);
+  const [duration, setDuration] = useState<number | null>(null);
+  const [over, setOver] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [prog, setProg] = useState<Progress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [useCache, setUseCache] = useState(true);
+  const [started, setStarted] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const [drawer, setDrawer] = useState(false);
+
+  async function choose(path: string | null) {
+    if (!path) return;
+    const ext = path.split(".").pop()?.toLowerCase() ?? "";
+    if (!AUDIO_EXT.includes(ext)) {
+      toast(`.${ext} isn't an audio or video file`, "bad");
+      return;
+    }
+    try {
+      const info = await api.fileInfo(path);
+      if (transcriptRef.current && transcriptRef.current.filePath !== path) setTranscript(null);
+      setFile(info);
+      setDuration(null);
+      setError(null);
+      setPhase("idle");
+      const src = await audioSrc(path);
+      if (src) {
+        const a = new Audio();
+        a.preload = "metadata";
+        a.onloadedmetadata = () => isFinite(a.duration) && setDuration(a.duration);
+        a.src = src;
+      } else setDuration(241);
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+
+  const transcriptRef = useRef(transcript);
+  transcriptRef.current = transcript;
+  const chooseRef = useRef(choose);
+  chooseRef.current = choose;
+  useEffect(() => {
+    let off = () => {};
+    onFileDrop({ over: setOver, drop: (paths) => chooseRef.current(paths[0] ?? null) }).then((f) => (off = f));
+    return () => off();
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "running") return;
+    const iv = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(iv);
+  }, [phase]);
+
+  if (!provider) return null;
+  const st = providerStatus(keys, checks, provider.id);
+  const hasKey = keys[provider.id]?.saved;
+
+  async function start() {
+    if (!file || !provider) return;
+    setPhase("running");
+    setError(null);
+    setStarted(Date.now());
+    setProg({ pct: 0, stage: "read", label: "Reading file", detail: null });
+    try {
+      const t = await api.transcribe(file.path, provider.id, settingsFor(provider.id), useCache, duration, setProg);
+      setTranscript(t);
+      setPhase("idle");
+      toast(t.cached ? "Loaded from History, no credit used" : `Transcribed in ${humanDuration(t.elapsed)}`, "good");
+    } catch (e) {
+      setError(String(e));
+      setPhase("error");
+    }
+  }
+
+  const showResult = transcript && phase !== "running";
+  const compact = !!transcript;
+
+  return (
+    <div className="mx-auto max-w-[1280px] pb-10">
+      <TopBar
+        title="Transcribe"
+        subtitle={showResult ? `${transcript.fileName} · ${transcript.providerName} ${transcript.model}` : "Drop a recording, pick your settings, and press Transcribe."}
+        right={<ProviderPicker />}
+      />
+
+      <div className={cx("grid items-start gap-3", compact ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_320px]")}>
+        <div className="flex flex-col gap-3">
+          <AnimatePresence mode="wait" initial={false}>
+            {!file && transcript ? (
+              <OpenedCard key="opened" name={transcript.fileName} onRerun={() => choose(transcript.filePath)} onNew={() => setTranscript(null)} />
+            ) : !file ? (
+              <DropZone key="drop" over={over} onPick={async () => choose(await pickAudio())} />
+            ) : (
+              <motion.div key="file" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}>
+                <div className={cx("card p-5 transition-shadow duration-200", over && "shadow-[0_0_0_2px_#161616]")}>
+                  <div className="flex items-center gap-4">
+                    <span className="grid size-12 place-items-center rounded-[13px] bg-good-bg text-good">
+                      <FileAudio className="size-5" strokeWidth={1.7} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[15px] font-medium">{file.name}</div>
+                      <div className="num mt-1 flex items-center gap-2 text-[12px] text-ink-3">
+                        <span>{bytes(file.size)}</span>
+                        <span className="text-ink-4">·</span>
+                        <span>{duration != null ? clock(duration) : "reading length…"}</span>
+                        <span className="text-ink-4">·</span>
+                        <span className="uppercase">{file.ext}</span>
+                      </div>
+                    </div>
+                    {phase !== "running" && (
+                      <>
+                        {compact && (
+                          <Button size="sm" onClick={() => setDrawer(true)} icon={<SlidersHorizontal className="size-3.5" />}>
+                            Settings
+                          </Button>
+                        )}
+                        <Button variant="ghost" size="sm" onClick={async () => choose(await pickAudio())}>
+                          Change
+                        </Button>
+                        <button aria-label="Remove file" onClick={() => { setFile(null); setTranscript(null); setPhase("idle"); setError(null); }} className="press grid size-8 place-items-center rounded-[9px] text-ink-3 hover:bg-hover hover:text-ink">
+                          <X className="size-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  <AnimatePresence mode="wait" initial={false}>
+                    {phase === "running" && prog ? (
+                      <RunProgress key="run" prog={prog} elapsed={(now - started) / 1000} providerName={provider.name} onCancel={() => api.cancel()} />
+                    ) : (
+                      <motion.div key="go" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="mt-5 flex items-center justify-between gap-4 border-t border-line pt-4">
+                        <div className="text-[12.5px] text-ink-2">
+                          {!hasKey ? (
+                            <button onClick={() => go("providers")} className="flex items-center gap-1 text-warn hover:underline">
+                              Add your {provider.name} key first <ArrowRight className="size-3.5" />
+                            </button>
+                          ) : st.tone === "good" ? (
+                            <span className="flex items-center gap-2">
+                              <Badge tone="good">Working</Badge> {provider.name} passed its connection check
+                            </span>
+                          ) : st.tone === "bad" ? (
+                            <button onClick={() => go("providers")} className="flex items-center gap-2 text-bad hover:underline">
+                              <Badge tone="bad">Check failed</Badge> Fix the connection first
+                            </button>
+                          ) : (
+                            <button onClick={() => go("providers")} className="flex items-center gap-1 text-ink-2 hover:text-ink">
+                              Tip: check the connection before a long upload <ArrowRight className="size-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <Button size="lg" variant="primary" disabled={!hasKey} onClick={start} icon={<AudioLines className="size-4" />}>
+                          Transcribe with {provider.name}
+                        </Button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <AnimatePresence>
+                    {phase === "error" && error && (
+                      <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                        <div className="mt-4 flex items-start gap-3 rounded-[12px] bg-bad-bg p-3.5 text-[13px] text-bad">
+                          <X className="mt-0.5 size-4 shrink-0" />
+                          <div className="flex-1">
+                            <div className="font-medium">{error === "Cancelled." ? "Transcription cancelled" : "Transcription failed"}</div>
+                            {error !== "Cancelled." && <div className="mt-0.5 text-[12.5px] opacity-90">{error}</div>}
+                          </div>
+                          <Button size="sm" onClick={start} icon={<RotateCcw className="size-3.5" />}>
+                            Try again
+                          </Button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {!showResult && phase !== "running" && <HowItWorks />}
+        </div>
+
+        {!compact && (
+          <div className="sticky top-4">
+            <SettingsPanel useCache={useCache} setUseCache={setUseCache} />
+          </div>
+        )}
+      </div>
+
+      <Drawer open={drawer} onClose={() => setDrawer(false)}>
+        <SettingsPanel useCache={useCache} setUseCache={setUseCache} />
+      </Drawer>
+
+      <AnimatePresence>
+        {showResult && (
+          <motion.div key={transcript.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mt-3">
+            <Results t={transcript} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function DropZone({ over, onPick }: { over: boolean; onPick: () => void }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0, scale: over ? 1.01 : 1 }}
+      exit={{ opacity: 0, y: -6 }}
+      transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+      className={cx(
+        "card relative grid min-h-[300px] place-items-center overflow-hidden p-10 text-center transition-shadow duration-200",
+        over && "shadow-[0_0_0_2px_#161616,var(--shadow-card)]",
+      )}
+    >
+      {/* soft dotted field */}
+      <div className="pointer-events-none absolute inset-3 rounded-[12px] border-[1.5px] border-dashed border-black/[0.09]" />
+      <div className="pointer-events-none absolute inset-0 opacity-60 [background-image:radial-gradient(rgb(0_0_0/0.045)_1px,transparent_1px)] [background-size:16px_16px] [mask-image:radial-gradient(ellipse_at_center,black_20%,transparent_70%)]" />
+      <div className="relative">
+        <motion.div animate={{ y: over ? -4 : 0 }} transition={{ type: "spring", duration: 0.4, bounce: 0.3 }} className="mx-auto grid size-14 place-items-center rounded-[16px] bg-ink text-white shadow-[0_8px_24px_-8px_rgb(0_0_0/0.35)]">
+          <Upload className="size-5.5" strokeWidth={1.8} />
+        </motion.div>
+        <div className="mt-5 text-[18px] font-medium tracking-[-0.015em]">{over ? "Drop to add it" : "Drop an audio or video file"}</div>
+        <div className="mt-1.5 text-[13px] text-ink-3">m4a, mp3, wav, flac, ogg, mp4, mov and more. Multi-hour recordings are fine.</div>
+        <Button className="mt-5" onClick={onPick}>
+          Choose a file
+        </Button>
+      </div>
+    </motion.div>
+  );
+}
+
+function RunProgress({ prog, elapsed, providerName, onCancel }: { prog: Progress; elapsed: number; providerName: string; onCancel: () => void }) {
+  const pct = useSmooth(prog.pct);
+  const stages = [
+    { id: "upload", label: "Upload", match: ["read", "upload"] },
+    { id: "process", label: `${providerName} transcribing`, match: ["process"] },
+    { id: "save", label: "Save", match: ["save", "done"] },
+  ];
+  const cur = stages.findIndex((s) => s.match.includes(prog.stage));
+  return (
+    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="mt-5 border-t border-line pt-4">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div key={prog.label} initial={{ opacity: 0, y: 3, filter: "blur(2px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, y: -3, filter: "blur(2px)" }} transition={{ duration: 0.16 }} className="text-[14px] font-medium">
+              {prog.label}…
+            </motion.div>
+          </AnimatePresence>
+          <div className="num mt-0.5 text-[12px] text-ink-3">
+            {prog.detail && prog.stage === "upload" ? prog.detail : `${Math.floor(elapsed)}s elapsed`}
+          </div>
+        </div>
+        <div className="flex items-end gap-4">
+          <span className="num text-[34px] leading-none tracking-[-0.04em]">
+            {Math.floor(pct)}
+            <span className="text-[18px] text-ink-3">%</span>
+          </span>
+          <Button size="sm" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+      <div className="relative mt-3.5 h-2 overflow-hidden rounded-full bg-black/[0.05]">
+        <div className="absolute inset-y-0 left-0 rounded-full bg-ink" style={{ width: `${pct}%` }}>
+          <div className="sheen absolute inset-0 rounded-full" />
+        </div>
+      </div>
+      <div className="mt-3 flex gap-5 text-[12px]">
+        {stages.map((s, i) => (
+          <span key={s.id} className={cx("flex items-center gap-1.5 transition-colors duration-200", i < cur ? "text-good" : i === cur ? "text-ink" : "text-ink-3")}>
+            <span className={cx("size-1.5 rounded-full transition-colors duration-200", i < cur ? "bg-good-fill" : i === cur ? "bg-ink" : "bg-ink-4")} />
+            {s.label}
+          </span>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
+function HowItWorks() {
+  const steps = [
+    { n: "1", t: "Add a key", d: "In Providers & keys. It's stored in your Mac's Keychain." },
+    { n: "2", t: "Check the connection", d: "A 5-second test proves the model works before a long upload." },
+    { n: "3", t: "Transcribe and export", d: "Speakers, timestamps, subtitles. Same file and settings never cost twice." },
+  ];
+  return (
+    <div className="grid grid-cols-3 gap-3">
+      {steps.map((s, i) => (
+        <div key={s.n} className="card rise p-4" style={{ animationDelay: `${80 + i * 50}ms` }}>
+          <span className="num grid size-6 place-items-center rounded-[7px] bg-black/[0.05] text-[12px] text-ink-2">{s.n}</span>
+          <div className="mt-3 text-[13.5px] font-medium">{s.t}</div>
+          <div className="mt-1 text-[12px] leading-snug text-ink-3">{s.d}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function OpenedCard({ name, onRerun, onNew }: { name: string; onRerun: () => void; onNew: () => void }) {
+  return (
+    <motion.div key="opened" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }} className="card flex items-center gap-4 p-5">
+      <span className="grid size-12 place-items-center rounded-[13px] bg-black/[0.04] text-ink-2">
+        <History className="size-5" strokeWidth={1.7} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[15px] font-medium">{name}</div>
+        <div className="mt-1 text-[12px] text-ink-3">Opened from History</div>
+      </div>
+      <Button size="sm" onClick={onRerun} icon={<RotateCcw className="size-3.5" />}>
+        Transcribe again
+      </Button>
+      <Button size="sm" variant="primary" onClick={onNew} icon={<Plus className="size-3.5" />}>
+        New recording
+      </Button>
+    </motion.div>
+  );
+}
+
+/** Settings slide in from the right once results take the full width. */
+function Drawer({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [open, onClose]);
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div
+            key="scrim"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.18 } }}
+            transition={{ duration: 0.25 }}
+            onClick={onClose}
+            className="fixed inset-0 z-40 bg-black/[0.12] backdrop-blur-[2px]"
+          />
+          <motion.div
+            key="panel"
+            initial={{ transform: "translateX(105%)" }}
+            animate={{ transform: "translateX(0%)" }}
+            exit={{ transform: "translateX(105%)", transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] } }}
+            transition={{ duration: 0.42, ease: [0.32, 0.72, 0, 1] }}
+            className="scroll-soft fixed bottom-2.5 right-2.5 top-2.5 z-50 w-[360px] overflow-y-auto rounded-[18px] bg-white shadow-[var(--shadow-pop)]"
+          >
+            <div className="relative">
+              <button aria-label="Close settings" onClick={onClose} className="press absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-[9px] text-ink-3 hover:bg-hover hover:text-ink">
+                <X className="size-4" />
+              </button>
+              {children}
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
