@@ -9,6 +9,7 @@ import { Badge, Button, useSmooth } from "../components/ui";
 import { api, audioSrc, onFileDrop, pickAudio } from "../lib/api";
 import { bytes, clock, cx, humanDuration } from "../lib/format";
 import { providerStatus, useApp } from "../lib/state";
+import { keyStore } from "../lib/platform";
 import type { FileInfo, Progress } from "../lib/types";
 
 const AUDIO_EXT = ["m4a", "mp3", "wav", "flac", "ogg", "oga", "opus", "webm", "mp4", "aac", "mov", "wma", "aiff", "aif"];
@@ -299,7 +300,7 @@ function RunProgress({ prog, elapsed, providerName, onCancel }: { prog: Progress
 
 function HowItWorks() {
   const steps = [
-    { n: "1", t: "Add a key", d: "In Providers & keys. It's stored in your Mac's Keychain." },
+    { n: "1", t: "Add a key", d: `In Providers & keys. It's stored in your ${keyStore}.` },
     { n: "2", t: "Check the connection", d: "A 5-second test proves the model works before a long upload." },
     { n: "3", t: "Transcribe and export", d: "Speakers, timestamps, subtitles. Same file and settings never cost twice." },
   ];

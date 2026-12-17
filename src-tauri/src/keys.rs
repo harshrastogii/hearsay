@@ -1,10 +1,13 @@
-//! API keys live in the macOS Keychain. They are read here, in Rust, and are
-//! never sent to the web view — the UI only ever sees a masked hint.
+//! API keys live in the system's secure store: the Keychain on macOS,
+//! Credential Manager on Windows, and the Secret Service keyring (GNOME
+//! Keyring, KWallet) on Linux. They are read here, in Rust, and are never
+//! sent to the web view — the UI only ever sees a masked hint.
 
 use serde::Serialize;
 
 const SERVICE: &str = "com.hearsay.desktop";
-/// Where keys lived when the app was called Transcriber.
+/// Where keys lived when the app was called Transcriber (macOS only).
+#[cfg(target_os = "macos")]
 const LEGACY_SERVICE: &str = "com.transcriber.desktop";
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,7 +55,7 @@ fn keychain_get(provider: &str) -> Option<String> {
 #[cfg(target_os = "macos")]
 fn keychain_set(provider: &str, key: &str) -> Result<(), String> {
     security_framework::passwords::set_generic_password(SERVICE, provider, key.as_bytes())
-        .map_err(|e| format!("Couldn't save to Keychain: {e}"))
+        .map_err(|e| format!("Couldn't save the key to Keychain: {e}"))
 }
 
 #[cfg(target_os = "macos")]
@@ -64,12 +67,67 @@ fn keychain_delete(provider: &str) -> Result<(), String> {
     }
 }
 
+// Windows and Linux: the `keyring` crate. Windows Credential Manager caps an
+// item at ~2.5 KB, so long keys (a Google service-account file) are split
+// into numbered pieces and joined again on read.
 #[cfg(not(target_os = "macos"))]
-fn keychain_get(_: &str) -> Option<String> { None }
+const PIECE: usize = 1000;
 #[cfg(not(target_os = "macos"))]
-fn keychain_set(_: &str, _: &str) -> Result<(), String> { Err("Keychain is only available on macOS".into()) }
+const PIECES_TAG: &str = "hearsay-pieces:";
+
 #[cfg(not(target_os = "macos"))]
-fn keychain_delete(_: &str) -> Result<(), String> { Ok(()) }
+fn entry(account: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(SERVICE, account).map_err(|e| format!("Couldn't open the system key store: {e}"))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn store_read(account: &str) -> Option<String> {
+    entry(account).ok()?.get_password().ok()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn keychain_get(provider: &str) -> Option<String> {
+    let first = store_read(provider)?;
+    let Some(n) = first.strip_prefix(PIECES_TAG).and_then(|n| n.parse::<usize>().ok()) else {
+        return Some(first).filter(|k| !k.trim().is_empty());
+    };
+    let mut out = String::new();
+    for i in 1..=n {
+        out.push_str(&store_read(&format!("{provider}.{i}"))?);
+    }
+    Some(out).filter(|k| !k.trim().is_empty())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn keychain_set(provider: &str, key: &str) -> Result<(), String> {
+    keychain_delete(provider)?;
+    let save = |account: &str, value: &str| {
+        entry(account)?.set_password(value).map_err(|e| format!("Couldn't save the key securely: {e}"))
+    };
+    let chars: Vec<char> = key.chars().collect();
+    if chars.len() <= PIECE {
+        return save(provider, key);
+    }
+    let pieces: Vec<String> = chars.chunks(PIECE).map(|c| c.iter().collect()).collect();
+    for (i, p) in pieces.iter().enumerate() {
+        save(&format!("{provider}.{}", i + 1), p)?;
+    }
+    save(provider, &format!("{PIECES_TAG}{}", pieces.len()))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn keychain_delete(provider: &str) -> Result<(), String> {
+    let remove = |account: &str| match entry(account)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("Couldn't remove the key: {e}")),
+    };
+    if let Some(n) = store_read(provider).and_then(|v| v.strip_prefix(PIECES_TAG).and_then(|n| n.parse::<usize>().ok())) {
+        for i in 1..=n {
+            remove(&format!("{provider}.{i}"))?;
+        }
+    }
+    remove(provider)
+}
 
 fn env_get(env_var: &str) -> Option<String> {
     if env_var.is_empty() {

@@ -187,8 +187,10 @@ struct FileInfo {
 }
 
 #[tauri::command]
-fn file_info(path: String) -> Result<FileInfo, String> {
+fn file_info(app: AppHandle, path: String) -> Result<FileInfo, String> {
     let p = Path::new(&path);
+    // Let the player read just this file (nothing else on disk is exposed).
+    let _ = app.asset_protocol_scope().allow_file(p);
     let meta = std::fs::metadata(p).map_err(|e| format!("Can't read that file: {e}"))?;
     if !meta.is_file() {
         return Err("That's a folder, not an audio file.".into());
@@ -329,6 +331,9 @@ fn load(app: &AppHandle, id: &str) -> Result<Transcript, String> {
 fn load_transcript(app: AppHandle, id: String) -> Result<Transcript, String> {
     let mut t = load(&app, &id)?;
     t.cached = true;
+    if Path::new(&t.file_path).is_file() {
+        let _ = app.asset_protocol_scope().allow_file(&t.file_path);
+    }
     Ok(t)
 }
 
@@ -355,6 +360,11 @@ pub fn run() {
         .manage(AppState::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             providers,
             key_status,

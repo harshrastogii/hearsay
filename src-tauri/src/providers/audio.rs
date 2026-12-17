@@ -7,16 +7,29 @@ use bytes::Bytes;
 use std::path::{Path, PathBuf};
 
 pub fn find_ffmpeg() -> Option<PathBuf> {
-    let mut c: Vec<PathBuf> = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"].iter().map(PathBuf::from).collect();
-    if let Ok(path) = std::env::var("PATH") {
-        c.extend(path.split(':').map(|d| Path::new(d).join("ffmpeg")));
+    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    // Apps opened from the Dock/Finder get a minimal PATH, so check the usual
+    // install places too (Homebrew, MacPorts, Linux packages).
+    let mut c: Vec<PathBuf> = if cfg!(windows) {
+        vec![]
+    } else {
+        ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/snap/bin"].iter().map(|d| Path::new(d).join(exe)).collect()
+    };
+    if let Some(path) = std::env::var_os("PATH") {
+        c.extend(std::env::split_paths(&path).map(|d| d.join(exe)));
     }
     c.into_iter().find(|p| p.is_file())
 }
 
 pub fn split(ffmpeg: &Path, input: &Path, dir: &Path, chunk_secs: f64) -> Result<Vec<PathBuf>, String> {
     let pattern = dir.join("part_%03d.ogg");
-    let out = std::process::Command::new(ffmpeg)
+    let mut cmd = std::process::Command::new(ffmpeg);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash
+    }
+    let out = cmd
         .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
         .arg(input)
         .args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", "-f", "segment", "-segment_time"])

@@ -6,6 +6,7 @@ import { AnimatedNumber, Badge, Button, ProviderMark } from "../components/ui";
 import { api } from "../lib/api";
 import { clock, cx, humanDuration, relDate } from "../lib/format";
 import { useApp } from "../lib/state";
+import { thisDevice } from "../lib/platform";
 import type { HistoryItem } from "../lib/types";
 
 export function HistoryPage() {
@@ -40,7 +41,7 @@ export function HistoryPage() {
 
   return (
     <div className="mx-auto max-w-[1180px] pb-10">
-      <TopBar title="History" subtitle="Every transcript is saved on this Mac. Opening one again uses no credit." />
+      <TopBar title="History" subtitle={`Every transcript is saved on ${thisDevice}. Opening one again uses no credit.`} />
 
       <div className="grid grid-cols-3 gap-3">
         {[

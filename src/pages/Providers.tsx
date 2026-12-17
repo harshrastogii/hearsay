@@ -7,6 +7,7 @@ import { Badge, Button, ProviderMark, Select } from "../components/ui";
 import { api, openUrl, pickJson } from "../lib/api";
 import { cx } from "../lib/format";
 import { providerStatus, useApp } from "../lib/state";
+import { keyStore } from "../lib/platform";
 import type { ProviderInfo } from "../lib/types";
 
 export function ProvidersPage() {
@@ -115,7 +116,7 @@ function KeyField({ p }: { p: ProviderInfo }) {
       setKey(p.id, await api.saveKey(p.id, draft));
       setDraft("");
       setEditing(false);
-      toast(`${p.name} key saved to Keychain`, "good");
+      toast(`${p.name} key saved to ${keyStore}`, "good");
     } catch (e) {
       setErr(String(e));
     } finally {
@@ -177,7 +178,7 @@ function KeyField({ p }: { p: ProviderInfo }) {
                   try {
                     setKey(p.id, await api.saveKeyFile(p.id, path));
                     setEditing(false);
-                    toast("Service account saved to Keychain", "good");
+                    toast(`Service account saved to ${keyStore}`, "good");
                   } catch (e) {
                     setErr(String(e));
                   } finally {
@@ -203,7 +204,7 @@ function KeyField({ p }: { p: ProviderInfo }) {
               <Lock className="size-3.5 shrink-0 text-ink-3" />
               <span className="num min-w-0 truncate text-[12.5px] text-ink-2">{k?.hint}</span>
               <span className={cx("ml-auto shrink-0 whitespace-nowrap text-[11.5px]", k?.source === "env" ? "text-warn" : "text-ink-3")}>
-                {k?.source === "env" ? `From $${p.envVar}` : "In Keychain"}
+                {k?.source === "env" ? `From $${p.envVar}` : `In ${keyStore}`}
               </span>
             </div>
             {k?.source === "env" ? (
@@ -211,13 +212,13 @@ function KeyField({ p }: { p: ProviderInfo }) {
                 onClick={async () => {
                   try {
                     setKey(p.id, await api.importEnvKey(p.id));
-                    toast("Saved to Keychain", "good");
+                    toast(`Saved to ${keyStore}`, "good");
                   } catch (e) {
                     toast(String(e), "bad");
                   }
                 }}
               >
-                Save to Keychain
+                Save to {keyStore}
               </Button>
             ) : (
               <Button onClick={() => setEditing(true)}>Replace</Button>

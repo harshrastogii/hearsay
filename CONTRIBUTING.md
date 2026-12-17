@@ -42,3 +42,14 @@ If a provider rejects some combinations of settings, add a warning in `warnings(
 ## Design
 
 The interface follows a few rules: real progress rather than spinners, short ease-out animations, `scale(0.97)` on press, and respect for reduced motion. Keep new screens in the same calm, light style.
+
+## Releasing
+
+1. Set the new version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
+2. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+3. The **Release** workflow builds every platform and attaches the files to a draft release. Its last job checks that `latest.json` lists all five platforms; if it fails, re-run the failed build job.
+4. Edit the draft's notes and publish it. Installed copies of Hearsay see the update within a few hours, or straight away with **Check for updates**.
+
+Updates are signed with a private key kept outside the repo (as the `TAURI_SIGNING_PRIVATE_KEY` secret); the public half is in `tauri.conf.json`. Installed apps only accept updates signed with that key, so a lost key means people have to reinstall by hand to get new versions.
+
+To try the update card in the browser preview, add `?update=1` to the URL.

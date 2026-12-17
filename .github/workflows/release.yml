@@ -1,22 +1,51 @@
 name: Release
 
-# Push a tag like v0.1.0 to build Hearsay for Apple Silicon and Intel and
-# attach the .dmg files to a draft release. Review the draft, then publish it.
+# Push a tag that matches the version in src-tauri/tauri.conf.json (e.g. v0.1.0).
+# This builds Hearsay for macOS (Apple Silicon and Intel), Windows and Linux
+# (x64 and ARM), signs the update files, and attaches everything to a draft
+# release. Review the draft, then publish it: installed apps update from the
+# newest published release.
 on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: write
+
 jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the app version
+        run: |
+          version="v$(jq -r .version src-tauri/tauri.conf.json)"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the app version $version in src-tauri/tauri.conf.json"
+            exit 1
+          fi
+      - id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --title "Hearsay $GITHUB_REF_NAME" --notes-file .github/release-notes.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id" | head -1)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   build:
-    permissions:
-      contents: write
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
-          - target: x86_64-apple-darwin
-    runs-on: macos-latest
+          - { runner: macos-latest, target: aarch64-apple-darwin, name: mac_aarch64 }
+          - { runner: macos-latest, target: x86_64-apple-darwin, name: mac_x64 }
+          - { runner: windows-latest, target: "", name: windows_x64 }
+          - { runner: ubuntu-22.04, target: "", name: linux_x64 }
+          - { runner: ubuntu-22.04-arm, target: "", name: linux_aarch64 }
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,15 +58,63 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev pkg-config patchelf
       - run: npm ci
-      - uses: tauri-apps/tauri-action@v0
+      # Update files are only made here, where the signing key is available,
+      # so building from source never needs it.
+      - name: Turn on signed update files
+        run: node -e "const f='src-tauri/tauri.conf.json';const c=JSON.parse(require('fs').readFileSync(f));c.bundle.createUpdaterArtifacts=true;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+      - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Hearsay ${{ github.ref_name }}
-          releaseBody: |
-            Download the .dmg for your Mac: **aarch64** for Apple Silicon (M1 and later), **x64** for Intel.
-            Hearsay isn't notarised yet. The first time you open it, go to System Settings → Privacy & Security and click Open Anyway.
-          releaseDraft: true
-          args: --target ${{ matrix.target }}
+          releaseId: ${{ needs.create-release.outputs.id }}
+          updaterJsonPreferNsis: true
+          args: ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+      # Copies with fixed names, so install commands can always point at
+      # releases/latest/download/<name> without knowing the version.
+      - name: Upload fixed-name copies for the installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.create-release.outputs.id }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          upload() {
+            [ -n "$1" ] || { echo "::error::No file for $2"; exit 1; }
+            gh api -X POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=$2" \
+              -H "Content-Type: application/octet-stream" --input "$1" > /dev/null
+            echo "uploaded $2"
+          }
+          first() { find src-tauri/target -path "$1" -type f | head -1; }
+          case "$RUNNER_OS" in
+            macOS)   upload "$(first '*release/bundle/dmg/*.dmg')" "Hearsay_$NAME.dmg" ;;
+            Windows) upload "$(first '*release/bundle/nsis/*-setup.exe')" "Hearsay_$NAME-setup.exe" ;;
+            Linux)
+              upload "$(first '*release/bundle/appimage/*.AppImage')" "Hearsay_$NAME.AppImage"
+              upload "$(first '*release/bundle/deb/*.deb')" "Hearsay_$NAME.deb"
+              upload "$(first '*release/bundle/rpm/*.rpm')" "Hearsay_$NAME.rpm" ;;
+          esac
+
+  verify:
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check latest.json lists every platform
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.create-release.outputs.id }}
+        run: |
+          url=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[] | select(.name == "latest.json") | .url')
+          gh api -H "Accept: application/octet-stream" "$url" > latest.json
+          jq '.platforms | keys' latest.json
+          jq -e '.platforms | has("darwin-aarch64") and has("darwin-x86_64") and has("windows-x86_64") and has("linux-x86_64") and has("linux-aarch64")' latest.json \
+            || { echo "::error::latest.json is missing a platform; re-run the failed build job before publishing"; exit 1; }

@@ -4,7 +4,9 @@ import * as Popover from "@radix-ui/react-popover";
 import type { ReactNode } from "react";
 import { cx } from "../lib/format";
 import { providerStatus, useApp, type Page } from "../lib/state";
+import { keyStore, os, thisDevice } from "../lib/platform";
 import { ProviderMark } from "./ui";
+import { Updates } from "./Updates";
 
 const NAV: { id: Page; label: string; icon: typeof AudioLines }[] = [
   { id: "transcribe", label: "Transcribe", icon: AudioLines },
@@ -34,8 +36,8 @@ export function Sidebar() {
       transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
       className="card relative flex shrink-0 flex-col overflow-hidden rounded-[18px]"
     >
-      {/* room for the macOS traffic lights */}
-      <div data-tauri-drag-region className="h-11 shrink-0" />
+      {/* room for the macOS traffic lights; other systems have a normal title bar */}
+      <div data-tauri-drag-region className={os === "mac" ? "h-11 shrink-0" : "h-4 shrink-0"} />
       <div className={cx("flex items-center px-4 pb-6", collapsed ? "justify-center" : "justify-between")}>
         {!collapsed && <Logo />}
         <button
@@ -81,7 +83,7 @@ export function Sidebar() {
             <div className="mb-1 flex items-center gap-1.5 font-medium text-ink">
               <ShieldCheck className="size-3.5" strokeWidth={1.8} /> Private by default
             </div>
-            Files stay on this Mac. Keys live in your Keychain. Audio is only sent when you press Transcribe.
+            Files stay on {thisDevice}. Keys live in your {keyStore}. Audio is only sent when you press Transcribe.
           </div>
         )}
         <button
@@ -99,6 +101,7 @@ export function Sidebar() {
             </span>
           )}
         </button>
+        <Updates collapsed={collapsed} onExpand={() => setSidebarCollapsed(false)} />
       </div>
     </motion.aside>
   );

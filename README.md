@@ -5,7 +5,7 @@
 <h1 align="center">Hearsay</h1>
 
 <p align="center">
-  <b>One Mac app for every speech-to-text provider.</b><br />
+  <b>One desktop app for every speech-to-text provider.</b><br />
   Bring your own API key, check it works in five seconds, and get the same clean transcript, charts and exports whichever service you use.
 </p>
 
@@ -17,7 +17,7 @@
 
 Every transcription service has its own website, its own settings and its own output format. Comparing them, or just using the one that suits each recording, means juggling several dashboards.
 
-Hearsay puts eight providers behind one interface. You paste a key once; the app keeps it in your Mac's Keychain and talks to the provider directly. There's no Hearsay server, account or subscription: you pay each provider only for what you use.
+Hearsay puts eight providers behind one interface. You paste a key once; the app keeps it in your system's secure key store and talks to the provider directly. There's no Hearsay server, account or subscription: you pay each provider only for what you use.
 
 ## Features
 
@@ -49,36 +49,54 @@ Hearsay puts eight providers behind one interface. You paste a key once; the app
 | [Azure AI Speech](https://portal.azure.com/) | Key + region of your Speech resource | Yes | Optional LLM-enhanced model in some regions |
 | [Google Cloud STT](https://console.cloud.google.com/apis/library/speech.googleapis.com) | API key or service-account JSON | Yes | Needs ffmpeg for most files |
 
-Keys can also be read from environment variables (`DEEPGRAM_API_KEY`, `SPEECHMATICS_API_KEY`, `ASSEMBLYAI_API_KEY`, `GLADIA_API_KEY`, `ELEVENLABS_API_KEY`, `GROQ_API_KEY`, `AZURE_SPEECH_KEY`, `GOOGLE_SPEECH_API_KEY`) when you run the app from a terminal. The app offers to copy them into the Keychain.
+Keys can also be read from environment variables (`DEEPGRAM_API_KEY`, `SPEECHMATICS_API_KEY`, `ASSEMBLYAI_API_KEY`, `GLADIA_API_KEY`, `ELEVENLABS_API_KEY`, `GROQ_API_KEY`, `AZURE_SPEECH_KEY`, `GOOGLE_SPEECH_API_KEY`) when you run the app from a terminal. The app offers to copy them into the key store.
 
 ## Install
 
-Download the latest `.dmg` from [Releases](../../releases), open it and drag Hearsay to Applications.
+Hearsay runs on macOS (Apple Silicon and Intel), Windows 10 and 11, and Linux (x64 and ARM). Once installed it checks for new versions by itself and offers to install them; updates are signed, and the app refuses one that isn't.
 
-> [!NOTE]
-> Hearsay isn't notarised by Apple yet, so the first time you open it macOS will say it can't check the app. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You only need to do this once.
-
-For Groq, Azure and Google with large files, install ffmpeg:
+**macOS**
 
 ```bash
-brew install ffmpeg
+brew install --cask harshrastogii/tap/hearsay
 ```
+
+**macOS or Linux**, without Homebrew
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/harshrastogii/hearsay/main/install.sh | sh
+```
+
+On Linux this installs the AppImage to `~/.local/bin/hearsay` and adds Hearsay to your app menu.
+
+**Windows** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/harshrastogii/hearsay/main/install.ps1 | iex
+```
+
+Or download a file from [Releases](../../releases): `.dmg` for macOS (`aarch64` is Apple Silicon, `x64` is Intel), `-setup.exe` or `.msi` for Windows, and `.AppImage`, `.deb` or `.rpm` for Linux. On Linux the AppImage updates itself; if you install the `.deb` or `.rpm` instead, get new versions from Releases.
+
+> [!NOTE]
+> Hearsay isn't signed by Apple or Microsoft yet. On macOS, if it says it can't check the app the first time you open it, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. On Windows, if SmartScreen appears, click **More info → Run anyway**. You only need to do this once. The install commands above avoid both prompts.
+
+For Groq, Azure and Google with large files, install ffmpeg: `brew install ffmpeg` on macOS, `winget install Gyan.FFmpeg` on Windows, or your Linux package manager (`sudo apt install ffmpeg`).
 
 ## Privacy
 
-- Your recordings stay on your Mac. Audio is sent only to the provider you choose, and only when you press **Transcribe** or **Check connection**.
-- Keys are stored in the macOS Keychain and read only by the app's Rust backend. The interface never sees them; it shows a masked hint.
-- Transcripts are saved in `~/Library/Application Support/com.hearsay.desktop/transcripts/`.
-- Hearsay has no analytics and makes no network calls of its own.
+- Your recordings stay on your computer. Audio is sent only to the provider you choose, and only when you press **Transcribe** or **Check connection**.
+- Keys are stored in the system's key store (Keychain on macOS, Credential Manager on Windows, the Secret Service keyring such as GNOME Keyring or KWallet on Linux) and read only by the app's Rust backend. The interface never sees them; it shows a masked hint.
+- Transcripts are saved in the app's data folder: `~/Library/Application Support/com.hearsay.desktop/transcripts/` on macOS, `%APPDATA%\\com.hearsay.desktop\\transcripts` on Windows, `~/.local/share/com.hearsay.desktop/transcripts/` on Linux.
+- Hearsay has no analytics. Its only network call of its own is the update check, which downloads a small file from this repo's GitHub releases.
 
 ## Build from source
 
-You need macOS, [Node.js](https://nodejs.org/) 20 or newer, [Rust](https://rustup.rs/), and Xcode's command-line tools (`xcode-select --install`).
+You need [Node.js](https://nodejs.org/) 20 or newer, [Rust](https://rustup.rs/), and your system's [Tauri prerequisites](https://tauri.app/start/prerequisites/): Xcode's command-line tools on macOS (`xcode-select --install`), the WebView2 runtime and C++ build tools on Windows, and the WebKitGTK packages on Linux.
 
 ```bash
 npm install
 npm run tauri dev                          # run with live reload
-npm run tauri build -- --bundles app,dmg   # build Hearsay.app and a .dmg
+npm run tauri build                        # build installers for this system
 ```
 
 `npm run dev` on its own opens a browser preview with a simulated backend and sample data, useful for working on the design. It never calls a provider. Add `?demo=results`, `?demo=providers` or `?demo=history` to the URL to open a screen with sample data.
@@ -99,7 +117,8 @@ Each provider is one adapter file in [`src-tauri/src/providers/`](src-tauri/src/
 
 ## Roadmap
 
-- Signed and notarised releases
+- Releases signed by Apple and Microsoft
+- Winget package
 - A text-to-speech mode using the same keys (ElevenLabs, Azure, Google, Deepgram and Groq all offer it)
 - Side-by-side comparison of two providers on the same recording
 - On-device transcription with Whisper

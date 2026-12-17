@@ -19,7 +19,10 @@
         "minHeight": 720,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 22, "y": 26 },
+        "trafficLightPosition": {
+          "x": 22,
+          "y": 26
+        },
         "backgroundColor": "#E7E8E8",
         "dragDropEnabled": true
       }
@@ -29,7 +32,7 @@
       "assetProtocol": {
         "enable": true,
         "scope": {
-          "allow": ["$HOME/**", "/Volumes/**"],
+          "allow": [],
           "requireLiteralLeadingDot": false
         }
       }
@@ -37,7 +40,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": "all",
     "category": "Productivity",
     "shortDescription": "One Mac app for every speech-to-text provider",
     "longDescription": "Transcribe recordings with Deepgram, Speechmatics, AssemblyAI, Gladia, ElevenLabs, Groq, Azure or Google using your own API keys.",
@@ -48,6 +51,21 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": false,
+    "macOS": {
+      "signingIdentity": "-"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU1MjYzRjg4OTM1MUQyMDYKUldRRzBsR1RpRDhtVlVxRlJ1MTVwa1BPdDhpRXRYY3NNU0pldkkyZ3VUMEovZ1krbWdOQzlpUDkK",
+      "endpoints": [
+        "https://github.com/harshrastogii/hearsay/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
