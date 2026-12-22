@@ -1,7 +1,7 @@
 {
   "name": "hearsay",
   "private": true,
-  "description": "One Mac app for every speech-to-text provider",
+  "description": "One desktop app for every speech-to-text provider",
   "license": "MIT",
   "version": "0.1.1",
   "type": "module",

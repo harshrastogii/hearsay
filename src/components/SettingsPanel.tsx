@@ -207,7 +207,7 @@ export function SettingsPanel({ useCache, setUseCache }: { useCache: boolean; se
               value={name}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setNaming(false)}
-              placeholder="e.g. Landcare meetings"
+              placeholder="e.g. Team meetings"
               className="h-8 min-w-0 flex-1 rounded-[9px] bg-white px-2.5 text-[13px] shadow-[0_0_0_1px_var(--color-line-strong)] outline-none placeholder:text-ink-3 focus:shadow-[0_0_0_1px_rgb(0_0_0/0.25)]"
             />
             <Button size="sm" variant="primary" type="submit">

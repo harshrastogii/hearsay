@@ -42,7 +42,7 @@
     "active": true,
     "targets": "all",
     "category": "Productivity",
-    "shortDescription": "One Mac app for every speech-to-text provider",
+    "shortDescription": "One desktop app for every speech-to-text provider",
     "longDescription": "Transcribe recordings with Deepgram, Speechmatics, AssemblyAI, Gladia, ElevenLabs, Groq, Azure or Google using your own API keys.",
     "copyright": "© 2026 Harsh Rastogi. MIT License.",
     "icon": [

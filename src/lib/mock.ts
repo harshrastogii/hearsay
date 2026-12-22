@@ -88,7 +88,7 @@ const providers: ProviderInfo[] = [
 ] as ProviderInfo[];
 
 const LINES: [string, string][] = [
-  ["1", "Okay, let's get started. Thanks everyone for joining the Landcare planning call this morning."],
+  ["1", "Okay, let's get started. Thanks everyone for joining the creek planning call this morning."],
   ["2", "Happy to be here. I've pulled together the numbers from the last three working bees."],
   ["1", "Great. Before we dive in, can we confirm the date for the creek restoration day?"],
   ["3", "We pencilled in Saturday the fourteenth, but the council permit only came through yesterday."],
@@ -102,7 +102,7 @@ const LINES: [string, string][] = [
   ["1", "Perfect. Action items then: permit copy to everyone, volunteer roster by Wednesday, and a reminder email on Friday."],
 ];
 
-export const demoTranscript = () => mockTranscript("/Users/you/Recordings/Landcare planning call.m4a", "deepgram");
+export const demoTranscript = () => mockTranscript("/Users/you/Recordings/Creek planning call.m4a", "deepgram");
 
 function mockTranscript(path: string, provider: string): Transcript {
   const words: Word[] = [];
@@ -187,7 +187,7 @@ export async function handle(cmd: string, a: Record<string, any>): Promise<unkno
     case "history": {
       if (Object.keys(store).length === 0) {
         for (const [i, prov] of ["deepgram", "speechmatics", "assemblyai", "deepgram"].entries()) {
-          const t = mockTranscript(["/x/Landcare planning call.m4a", "/x/Interview – Margaret.mp3", "/x/Council meeting 03.wav", "/x/Voice memo 118.m4a"][i], prov);
+          const t = mockTranscript(["/x/Creek planning call.m4a", "/x/Interview – Margaret.mp3", "/x/Council meeting 03.wav", "/x/Voice memo 118.m4a"][i], prov);
           t.createdAt = new Date(Date.now() - i * 86400_000 * 1.7).toISOString();
           store[t.id] = t;
         }
