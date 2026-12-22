@@ -93,11 +93,8 @@ pub fn part_reporter(rep: &Reporter, i: usize, n: usize, est_secs: f64) -> Repor
     let (lo, hi) = (rep.upload_range.0 + 3.0, rep.process_range.1);
     let a = lo + (hi - lo) * i as f64 / n as f64;
     let b = lo + (hi - lo) * (i + 1) as f64 / n as f64;
-    let mut r = rep.clone();
-    r.upload_range = (a, a + (b - a) * 0.4);
-    r.process_range = (a + (b - a) * 0.4, b);
-    r.est_secs = est_secs;
-    r
+    let mid = a + (b - a) * 0.4;
+    rep.next_part((a, mid), (mid, b), est_secs)
 }
 
 /// WAV or FLAC, judged by the file's first bytes.

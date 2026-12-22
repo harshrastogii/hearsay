@@ -4,7 +4,7 @@
 
 use super::*;
 use serde_json::{json, Value};
-use super::audio::{find_ffmpeg, split};
+use super::audio::{find_ffmpeg, part_reporter, split};
 
 const API: &str = "https://api.groq.com/openai/v1";
 const NAME: &str = "Groq";
@@ -149,16 +149,10 @@ pub async fn transcribe(key: &str, audio: Bytes, file_name: &str, s: &Settings, 
         .map_err(|e| e.to_string())??;
 
         let n = parts.len();
-        let (lo, hi) = (rep.upload_range.0 + 3.0, rep.process_range.1);
         let mut merge = Merge::default();
         let mut offset = 0.0;
         for (i, p) in parts.iter().enumerate() {
-            let a = lo + (hi - lo) * i as f64 / n as f64;
-            let b = lo + (hi - lo) * (i + 1) as f64 / n as f64;
-            let mut r = rep.clone();
-            r.upload_range = (a, a + (b - a) * 0.4);
-            r.process_range = (a + (b - a) * 0.4, b);
-            r.est_secs = 4.0 + CHUNK_SECS / 120.0;
+            let r = part_reporter(rep, i, n, 4.0 + CHUNK_SECS / 120.0);
             let bytes = Bytes::from(std::fs::read(p).map_err(|e| e.to_string())?);
             let label = if n > 1 { format!("Transcribing part {} of {n}", i + 1) } else { "Transcribing".into() };
             let j = request(key, bytes, "part.ogg", s, &r, &label).await?;

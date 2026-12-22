@@ -80,9 +80,12 @@ export function TranscribePage() {
     setPhase("running");
     setError(null);
     setStarted(Date.now());
+    setNow(Date.now()); // or the timer starts from whenever the clock last ran
     setProg({ pct: 0, stage: "read", label: "Reading file", detail: null });
     try {
       const t = await api.transcribe(file.path, provider.id, settingsFor(provider.id), useCache, duration, setProg);
+      // Let the bar fill before the results replace it.
+      await new Promise((r) => setTimeout(r, 550));
       setTranscript(t);
       setPhase("idle");
       toast(t.cached ? "Loaded from History, no credit used" : `Transcribed in ${humanDuration(t.elapsed)}`, "good");
@@ -257,14 +260,20 @@ function RunProgress({ prog, elapsed, providerName, onCancel }: { prog: Progress
     { id: "process", label: `${providerName} transcribing`, match: ["process"] },
     { id: "save", label: "Save", match: ["save", "done"] },
   ];
-  const cur = stages.findIndex((s) => s.match.includes(prog.stage));
+  // Long files go up in parts, each with its own upload. The steps still only
+  // move forward, so "Upload" doesn't light up again for every part.
+  const furthest = useRef(0);
+  if (prog.stage === "read") furthest.current = 0;
+  furthest.current = Math.max(furthest.current, stages.findIndex((s) => s.match.includes(prog.stage)));
+  const cur = furthest.current;
   return (
     <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="mt-5 border-t border-line pt-4">
       <div className="flex items-end justify-between gap-4">
         <div>
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={prog.label} initial={{ opacity: 0, y: 3, filter: "blur(2px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, y: -3, filter: "blur(2px)" }} transition={{ duration: 0.16 }} className="text-[14px] font-medium">
-              {prog.label}…
+              {prog.label}
+              {prog.stage !== "done" && "…"}
             </motion.div>
           </AnimatePresence>
           <div className="num mt-0.5 text-[12px] text-ink-3">
@@ -282,7 +291,8 @@ function RunProgress({ prog, elapsed, providerName, onCancel }: { prog: Progress
         </div>
       </div>
       <div className="relative mt-3.5 h-2 overflow-hidden rounded-full bg-black/[0.05]">
-        <div className="absolute inset-y-0 left-0 rounded-full bg-ink" style={{ width: `${pct}%` }}>
+        {/* slid into place rather than resized, so the sheen keeps an even pace */}
+        <div className="absolute inset-0 rounded-full bg-ink will-change-transform" style={{ transform: `translateX(${pct - 100}%)` }}>
           <div className="sheen absolute inset-0 rounded-full" />
         </div>
       </div>

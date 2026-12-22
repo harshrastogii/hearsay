@@ -15,7 +15,7 @@ use crate::model::*;
 use bytes::Bytes;
 use futures_util::stream;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 
@@ -157,9 +157,20 @@ pub fn progress_body(audio: Bytes, rep: &Reporter) -> reqwest::Body {
         .map(|i| audio.slice(i..(i + CHUNK).min(audio.len())))
         .collect();
     let mut sent = 0u64;
+    let mut last_report: Option<Instant> = None;
+    rep.upload_started();
     let s = stream::iter(chunks.into_iter().map(move |c| {
         sent += c.len() as u64;
-        rep.upload(sent, total);
+        let finished = sent >= total;
+        // A fast connection sends hundreds of chunks a second; the bar only
+        // needs a handful of updates, plus the last one.
+        if finished || last_report.is_none_or(|t| t.elapsed() >= UPLOAD_REPORT_EVERY) {
+            last_report = Some(Instant::now());
+            rep.upload(sent, total);
+        }
+        if finished {
+            rep.upload_finished();
+        }
         Ok::<Bytes, std::io::Error>(c)
     }));
     reqwest::Body::wrap_stream(s)
@@ -167,7 +178,17 @@ pub fn progress_body(audio: Bytes, rep: &Reporter) -> reqwest::Body {
 
 // ---------------------------------------------------------------- progress
 
+const UPLOAD_REPORT_EVERY: Duration = Duration::from_millis(80);
+
+/// Where one request is: still sending audio, or waiting on the provider.
+#[derive(Default)]
+struct Flow {
+    uploading: bool,
+    processing_since: Option<Instant>,
+}
+
 /// Maps each step of a run onto a 0–100 bar and streams it to the UI.
+/// The bar never moves backwards within a run.
 #[derive(Clone)]
 pub struct Reporter {
     ch: Option<Arc<Channel<Progress>>>,
@@ -175,17 +196,47 @@ pub struct Reporter {
     pub process_range: (f64, f64),
     /// expected processing seconds, for the eased estimate
     pub est_secs: f64,
+    /// highest percentage shown so far, shared by every part of a run
+    peak: Arc<Mutex<f64>>,
+    flow: Arc<Mutex<Flow>>,
 }
 
 impl Reporter {
     pub fn new(ch: Option<Channel<Progress>>) -> Self {
-        Self { ch: ch.map(Arc::new), upload_range: (5.0, 55.0), process_range: (55.0, 95.0), est_secs: 20.0 }
+        Self {
+            ch: ch.map(Arc::new),
+            upload_range: (5.0, 55.0),
+            process_range: (55.0, 95.0),
+            est_secs: 20.0,
+            peak: Arc::default(),
+            flow: Arc::default(),
+        }
+    }
+
+    /// A reporter for the next request of the same run (one part of a long
+    /// file): its own upload and timer, but the same bar.
+    pub fn next_part(&self, upload_range: (f64, f64), process_range: (f64, f64), est_secs: f64) -> Self {
+        Self { upload_range, process_range, est_secs, flow: Arc::default(), ..self.clone() }
+    }
+
+    fn upload_started(&self) {
+        *self.flow.lock().unwrap() = Flow { uploading: true, processing_since: None };
+    }
+
+    /// The provider has all the audio, so its processing time starts now.
+    fn upload_finished(&self) {
+        let mut flow = self.flow.lock().unwrap();
+        flow.uploading = false;
+        flow.processing_since.get_or_insert_with(Instant::now);
     }
 
     pub fn emit(&self, stage: &str, label: &str, pct: f64, detail: Option<String>) {
         if let Some(ch) = &self.ch {
+            // Held while sending, so messages also arrive in order.
+            let mut peak = self.peak.lock().unwrap();
+            *peak = peak.max(pct.clamp(0.0, 100.0));
             let _ = ch.send(Progress {
-                pct: pct.clamp(0.0, 100.0),
+                pct: *peak,
                 stage: stage.into(),
                 label: label.into(),
                 detail,
@@ -214,14 +265,24 @@ impl Reporter {
     }
 
     /// Run `fut`, ticking the processing estimate every 250 ms meanwhile.
+    /// Some providers take the audio and answer in a single request, so this
+    /// stays quiet while that request is still uploading. The timer carries on
+    /// across calls, because reading the answer is part of the same wait.
     pub async fn tick_while<T>(&self, label: &str, fut: impl Future<Output = T>) -> T {
-        let start = Instant::now();
         tokio::pin!(fut);
         let mut iv = tokio::time::interval(Duration::from_millis(250));
         loop {
             tokio::select! {
                 out = &mut fut => return out,
-                _ = iv.tick() => self.processing(label, start.elapsed().as_secs_f64()),
+                _ = iv.tick() => {
+                    let since = {
+                        let mut flow = self.flow.lock().unwrap();
+                        if flow.uploading { None } else { Some(*flow.processing_since.get_or_insert_with(Instant::now)) }
+                    };
+                    if let Some(since) = since {
+                        self.processing(label, since.elapsed().as_secs_f64());
+                    }
+                }
             }
         }
     }
@@ -306,5 +367,66 @@ pub fn estimate_secs(provider: &str, audio_secs: f64) -> f64 {
         "azure" => 4.0 + d / 40.0,
         "google" => 15.0 + d / 4.0,
         _ => 10.0 + d / 10.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// A slow server that reads the whole upload, "transcribes" for a moment,
+    /// sends its headers, then takes a little longer over the answer.
+    fn slow_provider() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut buf = vec![0u8; 256 * 1024];
+            let mut tail: Vec<u8> = vec![];
+            while !tail.ends_with(b"0\r\n\r\n") {
+                let n = sock.read(&mut buf).unwrap();
+                tail.extend_from_slice(&buf[..n]);
+                tail.drain(..tail.len().saturating_sub(5));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::thread::sleep(Duration::from_millis(900));
+            sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n").unwrap();
+            std::thread::sleep(Duration::from_millis(700));
+            sock.write_all(b"{}").unwrap();
+        });
+        url
+    }
+
+    #[test]
+    fn one_request_progress_only_moves_forward() {
+        let seen: Arc<Mutex<Vec<(String, f64)>>> = Arc::default();
+        let sink = seen.clone();
+        let ch: Channel<Progress> = Channel::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(j) = body {
+                let v: serde_json::Value = serde_json::from_str(&j).unwrap();
+                sink.lock().unwrap().push((v["stage"].as_str().unwrap().into(), v["pct"].as_f64().unwrap()));
+            }
+            Ok(())
+        });
+        let mut rep = Reporter::new(Some(ch));
+        rep.est_secs = 2.0;
+        let url = slow_provider();
+        tauri::async_runtime::block_on(async {
+            let body = progress_body(Bytes::from(vec![7u8; 24 * 1024 * 1024]), &rep);
+            let send = reqwest::Client::new().post(url).body(body).send();
+            let resp = rep.tick_while("Transcribing", send).await.unwrap();
+            let _: serde_json::Value = rep.tick_while("Transcribing", resp.json()).await.unwrap();
+        });
+
+        let seen = seen.lock().unwrap();
+        for (stage, pct) in seen.iter() {
+            println!("{stage:8} {pct:5.1}");
+        }
+        let backwards = seen.windows(2).filter(|w| w[1].1 < w[0].1).count();
+        let flips = seen.windows(2).filter(|w| w[1].0 != w[0].0).count();
+        println!("messages {} backwards {backwards} stage changes {flips}", seen.len());
+        assert_eq!(backwards, 0, "the bar moved backwards");
+        assert_eq!(flips, 1, "upload should hand over to processing exactly once");
     }
 }
