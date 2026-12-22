@@ -86,7 +86,7 @@ export function Updates({ collapsed, onExpand }: { collapsed: boolean; onExpand:
           <motion.button
             key="dot"
             onClick={onExpand}
-            title={`Hearsay ${update.version} is available`}
+            title={`Saymoth ${update.version} is available`}
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9 }}
@@ -108,7 +108,7 @@ export function Updates({ collapsed, onExpand }: { collapsed: boolean; onExpand:
           >
             <div className="flex items-center gap-1.5 text-[12.5px] font-medium">
               <Sparkles className="size-3.5 text-good-fill" strokeWidth={2} />
-              Hearsay {update.version} is ready
+              Saymoth {update.version} is ready
             </div>
             <div className="mt-0.5 text-[11.5px] leading-snug text-white/55">
               {update.notes ? firstLine(update.notes) : `You have ${update.current}.`}
@@ -168,7 +168,7 @@ export function Updates({ collapsed, onExpand }: { collapsed: boolean; onExpand:
           disabled={phase !== "idle" && phase !== "error"}
           className="mt-0.5 flex w-full items-center justify-between rounded-[8px] px-3 py-1 text-[11.5px] text-ink-3 transition-colors duration-150 hover:text-ink-2 disabled:hover:text-ink-3"
         >
-          <span className="num">Hearsay {current}</span>
+          <span className="num">Saymoth {current}</span>
           <span>{phase === "checking" ? "Checking…" : "Check for updates"}</span>
         </button>
       )}

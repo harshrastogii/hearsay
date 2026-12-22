@@ -1,5 +1,6 @@
 mod formats;
 mod keys;
+mod migrate;
 mod model;
 mod providers;
 
@@ -24,19 +25,9 @@ struct AppState {
     cancel: Mutex<Option<CancellationToken>>,
 }
 
-/// App data folder name from when the app was called Transcriber.
-const LEGACY_ID: &str = "com.transcriber.desktop";
-
 fn store_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let dir = base.join("transcripts");
-    // First run after the rename: move saved transcripts across.
-    if !dir.exists() {
-        if let Some(old) = base.parent().map(|p| p.join(LEGACY_ID).join("transcripts")).filter(|p| p.is_dir()) {
-            let _ = std::fs::create_dir_all(&base);
-            let _ = std::fs::rename(&old, &dir);
-        }
-    }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
@@ -356,6 +347,7 @@ fn save_export(app: AppHandle, id: String, format: String, dest: String) -> Resu
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    migrate::run();
     tauri::Builder::default()
         .manage(AppState::default())
         .plugin(tauri_plugin_opener::init())

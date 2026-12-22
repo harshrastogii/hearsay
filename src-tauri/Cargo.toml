@@ -1,6 +1,6 @@
 [package]
-name = "hearsay"
-version = "0.1.1"
+name = "saymoth"
+version = "0.2.0"
 description = "Compare speech-to-text providers with your own API keys"
 authors = ["Harsh Rastogi"]
 license = "MIT"
@@ -12,7 +12,7 @@ edition = "2024"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "hearsay_lib"
+name = "saymoth_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

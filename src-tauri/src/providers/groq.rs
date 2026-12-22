@@ -135,7 +135,7 @@ pub async fn transcribe(key: &str, audio: Bytes, file_name: &str, s: &Settings, 
         )
     })?;
     rep.emit("upload", "Compressing audio for Groq", rep.upload_range.0, Some("Using ffmpeg".into()));
-    let dir = std::env::temp_dir().join(format!("hearsay-groq-{}", std::process::id() as u128 * 1_000_000 + chrono::Utc::now().timestamp_subsec_micros() as u128));
+    let dir = std::env::temp_dir().join(format!("saymoth-groq-{}", std::process::id() as u128 * 1_000_000 + chrono::Utc::now().timestamp_subsec_micros() as u128));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let result = async {
         let input = dir.join("input");

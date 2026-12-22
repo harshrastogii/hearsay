@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Hearsay",
-  "version": "0.1.1",
-  "identifier": "com.hearsay.desktop",
+  "productName": "Saymoth",
+  "version": "0.2.0",
+  "identifier": "com.saymoth.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Hearsay",
+        "title": "Saymoth",
         "width": 1380,
         "height": 900,
         "minWidth": 1080,
@@ -61,7 +61,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU1MjYzRjg4OTM1MUQyMDYKUldRRzBsR1RpRDhtVlVxRlJ1MTVwa1BPdDhpRXRYY3NNU0pldkkyZ3VUMEovZ1krbWdOQzlpUDkK",
       "endpoints": [
-        "https://github.com/harshrastogii/hearsay/releases/latest/download/latest.json"
+        "https://github.com/harshrastogii/saymoth/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

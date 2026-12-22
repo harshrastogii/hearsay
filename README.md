@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128@2x.png" width="96" alt="Hearsay icon" />
+  <img src="src-tauri/icons/128x128@2x.png" width="96" alt="Saymoth icon" />
 </p>
 
-<h1 align="center">Hearsay</h1>
+<h1 align="center">Saymoth</h1>
 
 <p align="center">
   <b>One desktop app for every speech-to-text provider.</b><br />
@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/results.png" alt="Hearsay showing a transcript with speaker activity, talk time and accuracy" />
+  <img src="docs/screenshots/results.png" alt="Saymoth showing a transcript with speaker activity, talk time and accuracy" />
 </p>
 
-## Why Hearsay
+## Why Saymoth
 
 Every transcription service has its own website, its own settings and its own output format. Comparing them, or just using the one that suits each recording, means juggling several dashboards.
 
-Hearsay puts eight providers behind one interface. You paste a key once; the app keeps it in your system's secure key store and talks to the provider directly. There's no Hearsay server, account or subscription: you pay each provider only for what you use.
+Saymoth puts eight providers behind one interface. You paste a key once; the app keeps it in your system's secure key store and talks to the provider directly. There's no Saymoth server, account or subscription: you pay each provider only for what you use.
 
 ## Features
 
@@ -27,7 +27,7 @@ Hearsay puts eight providers behind one interface. You paste a key once; the app
 - **A readable result:** speaker activity over time, talk time per speaker, confidence, and a transcript you can search, play back word by word, and click to jump to.
 - **Exports:** plain text, text with speakers, timestamped text, SRT and VTT subtitles, and JSON.
 - **History and cache:** every transcript is saved locally. The same file with the same settings opens from history instead of being paid for twice.
-- **Long recordings:** for providers with size or length limits, Hearsay converts and splits the audio with ffmpeg and stitches the parts back together.
+- **Long recordings:** for providers with size or length limits, Saymoth converts and splits the audio with ffmpeg and stitches the parts back together.
 
 <table>
   <tr>
@@ -53,32 +53,32 @@ Keys can also be read from environment variables (`DEEPGRAM_API_KEY`, `SPEECHMAT
 
 ## Install
 
-Hearsay runs on macOS (Apple Silicon and Intel), Windows 10 and 11, and Linux (x64 and ARM). Once installed it checks for new versions by itself and offers to install them; updates are signed, and the app refuses one that isn't.
+Saymoth runs on macOS (Apple Silicon and Intel), Windows 10 and 11, and Linux (x64 and ARM). Once installed it checks for new versions by itself and offers to install them; updates are signed, and the app refuses one that isn't.
 
 **macOS**
 
 ```bash
-brew install --cask harshrastogii/tap/hearsay
+brew install --cask harshrastogii/tap/saymoth
 ```
 
 **macOS or Linux**, without Homebrew
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/harshrastogii/hearsay/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/harshrastogii/saymoth/main/install.sh | sh
 ```
 
-On Linux this installs the AppImage to `~/.local/bin/hearsay` and adds Hearsay to your app menu.
+On Linux this installs the AppImage to `~/.local/bin/saymoth` and adds Saymoth to your app menu.
 
 **Windows** (PowerShell)
 
 ```powershell
-irm https://raw.githubusercontent.com/harshrastogii/hearsay/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/harshrastogii/saymoth/main/install.ps1 | iex
 ```
 
 Or download a file from [Releases](../../releases): `.dmg` for macOS (`aarch64` is Apple Silicon, `x64` is Intel), `-setup.exe` or `.msi` for Windows, and `.AppImage`, `.deb` or `.rpm` for Linux. All of them update themselves.
 
 > [!NOTE]
-> Hearsay isn't signed by Apple or Microsoft yet. On macOS, if it says it can't check the app the first time you open it, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. On Windows, if SmartScreen appears, click **More info → Run anyway**. You only need to do this once. The install commands above avoid both prompts.
+> Saymoth isn't signed by Apple or Microsoft yet. On macOS, if it says it can't check the app the first time you open it, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. On Windows, if SmartScreen appears, click **More info → Run anyway**. You only need to do this once. The install commands above avoid both prompts.
 
 For Groq, Azure and Google with large files, install ffmpeg: `brew install ffmpeg` on macOS, `winget install Gyan.FFmpeg` on Windows, or your Linux package manager (`sudo apt install ffmpeg`).
 
@@ -86,8 +86,8 @@ For Groq, Azure and Google with large files, install ffmpeg: `brew install ffmpe
 
 - Your recordings stay on your computer. Audio is sent only to the provider you choose, and only when you press **Transcribe** or **Check connection**.
 - Keys are stored in the system's key store (Keychain on macOS, Credential Manager on Windows, the Secret Service keyring such as GNOME Keyring or KWallet on Linux) and read only by the app's Rust backend. The interface never sees them; it shows a masked hint.
-- Transcripts are saved in the app's data folder: `~/Library/Application Support/com.hearsay.desktop/transcripts/` on macOS, `%APPDATA%\\com.hearsay.desktop\\transcripts` on Windows, `~/.local/share/com.hearsay.desktop/transcripts/` on Linux.
-- Hearsay has no analytics. Its only network call of its own is the update check, which downloads a small file from this repo's GitHub releases.
+- Transcripts are saved in the app's data folder: `~/Library/Application Support/com.saymoth.desktop/transcripts/` on macOS, `%APPDATA%\\com.saymoth.desktop\\transcripts` on Windows, `~/.local/share/com.saymoth.desktop/transcripts/` on Linux.
+- Saymoth has no analytics. Its only network call of its own is the update check, which downloads a small file from this repo's GitHub releases.
 
 ## Build from source
 
@@ -111,7 +111,7 @@ cargo test live_deepgram -- --ignored --nocapture  # real Deepgram call (needs D
 
 ## How it works
 
-Hearsay is a [Tauri 2](https://tauri.app/) app: a Rust backend that talks to the providers, and a React, Tailwind and Motion interface.
+Saymoth is a [Tauri 2](https://tauri.app/) app: a Rust backend that talks to the providers, and a React, Tailwind and Motion interface.
 
 Each provider is one adapter file in [`src-tauri/src/providers/`](src-tauri/src/providers/). An adapter describes its settings, sends the audio its own way, and converts the answer into one shared transcript format. Charts, playback, history, caching and exports work the same for every provider. Adding one is usually a single file; see [CONTRIBUTING.md](CONTRIBUTING.md).
 

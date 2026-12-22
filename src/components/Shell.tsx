@@ -17,12 +17,17 @@ const NAV: { id: Page; label: string; icon: typeof AudioLines }[] = [
 export function Logo({ collapsed }: { collapsed?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="grid size-[26px] place-items-center rounded-[8px] bg-ink text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.15)]">
-        <svg viewBox="0 0 16 16" className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-          <path d="M2.5 8h1M5.5 5v6M8 3v10M10.5 5.5v5M13 7.2v1.6" />
+      {/* the app icon's moth: one wing, and lines of text for the other */}
+      <span className="grid size-[28px] place-items-center rounded-[8px] bg-linear-to-b from-[#3D3778] to-[#211D47] text-[#F8E6BE] shadow-[inset_0_1px_0_rgb(255_255_255/0.15)]">
+        <svg viewBox="180 180 664 664" className="size-[22px]" aria-hidden>
+          <path fill="currentColor" d="M498 390C498 374 482 368 470 380C372 470 276 584 226 712C214 744 238 770 270 764C356 750 438 718 484 670C494 660 498 650 498 636Z" />
+          <g fill="none" stroke="currentColor" strokeLinecap="round">
+            <path strokeWidth="46" d="M552 446H590M552 540H664M552 634H722M552 728H758" />
+            <path strokeWidth="34" d="M530 330C542 268 594 232 662 240M494 330C482 268 430 232 362 240" />
+          </g>
         </svg>
       </span>
-      {!collapsed && <span className="text-[15px] font-semibold tracking-[-0.01em]">Hearsay</span>}
+      {!collapsed && <span className="text-[15px] font-semibold tracking-[-0.01em]">Saymoth</span>}
     </div>
   );
 }

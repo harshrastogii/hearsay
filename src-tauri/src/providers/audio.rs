@@ -65,7 +65,7 @@ pub async fn opus_parts(audio: Bytes, chunk_secs: f64, rep: &Reporter, why: &str
     })?;
     rep.emit("upload", "Preparing audio", rep.upload_range.0, Some("Converting with ffmpeg".into()));
     let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
-    let dir = std::env::temp_dir().join(format!("hearsay-{}-{stamp}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("saymoth-{}-{stamp}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let out = async {
         let input = dir.join("input");
@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn ffmpeg_splits_audio() {
         let Some(ff) = find_ffmpeg() else { return };
-        let dir = std::env::temp_dir().join("hearsay-audio-test");
+        let dir = std::env::temp_dir().join("saymoth-audio-test");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let input = dir.join("input");

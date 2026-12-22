@@ -112,7 +112,7 @@ pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(60 * 60 * 2))
-        .user_agent("hearsay/0.1")
+        .user_agent(concat!("saymoth/", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("http client")
 }

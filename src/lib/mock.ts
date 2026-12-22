@@ -149,7 +149,7 @@ export async function handle(cmd: string, a: Record<string, any>): Promise<unkno
     case "key_status":
       return Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, v ? { saved: true, source: k === "deepgram" ? "env" : "keychain", hint: "••••••••a91f" } : { saved: false, source: null, hint: null }]));
     case "save_key": keys[a.provider] = true; await sleep(300); return { saved: true, source: "keychain", hint: "••••••••" + String(a.key).slice(-4) };
-    case "save_key_file": keys[a.provider] = true; await sleep(300); return { saved: true, source: "keychain", hint: "Service account · hearsay" };
+    case "save_key_file": keys[a.provider] = true; await sleep(300); return { saved: true, source: "keychain", hint: "Service account · saymoth" };
     case "import_env_key": keys[a.provider] = true; return { saved: true, source: "keychain", hint: "••••••••a91f" };
     case "delete_key": keys[a.provider] = false; return { saved: false, source: null, hint: null };
     case "check_provider": {

@@ -5,10 +5,9 @@
 
 use serde::Serialize;
 
-const SERVICE: &str = "com.hearsay.desktop";
-/// Where keys lived when the app was called Transcriber (macOS only).
-#[cfg(target_os = "macos")]
-const LEGACY_SERVICE: &str = "com.transcriber.desktop";
+const SERVICE: &str = "com.saymoth.desktop";
+/// Where keys lived under the app's earlier names, newest first.
+const OLD_SERVICES: [&str; 2] = ["com.hearsay.desktop", "com.transcriber.desktop"];
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,38 +31,25 @@ fn mask(key: &str) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn keychain_read(service: &str, provider: &str) -> Option<String> {
-    security_framework::passwords::get_generic_password(service, provider)
-        .ok()
-        .and_then(|b| String::from_utf8(b).ok())
-        .filter(|k| !k.trim().is_empty())
-}
-
-/// Reads the key, first moving it over from the old app name if needed.
-#[cfg(target_os = "macos")]
-fn keychain_get(provider: &str) -> Option<String> {
-    if let Some(k) = keychain_read(SERVICE, provider) {
-        return Some(k);
+mod store {
+    pub fn read(service: &str, provider: &str) -> Option<String> {
+        security_framework::passwords::get_generic_password(service, provider)
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            .filter(|k| !k.trim().is_empty())
     }
-    let old = keychain_read(LEGACY_SERVICE, provider)?;
-    if keychain_set(provider, &old).is_ok() {
-        let _ = security_framework::passwords::delete_generic_password(LEGACY_SERVICE, provider);
+
+    pub fn write(service: &str, provider: &str, key: &str) -> Result<(), String> {
+        security_framework::passwords::set_generic_password(service, provider, key.as_bytes())
+            .map_err(|e| format!("Couldn't save the key to Keychain: {e}"))
     }
-    Some(old)
-}
 
-#[cfg(target_os = "macos")]
-fn keychain_set(provider: &str, key: &str) -> Result<(), String> {
-    security_framework::passwords::set_generic_password(SERVICE, provider, key.as_bytes())
-        .map_err(|e| format!("Couldn't save the key to Keychain: {e}"))
-}
-
-#[cfg(target_os = "macos")]
-fn keychain_delete(provider: &str) -> Result<(), String> {
-    match security_framework::passwords::delete_generic_password(SERVICE, provider) {
-        Ok(()) => Ok(()),
-        Err(e) if e.code() == -25300 => Ok(()), // errSecItemNotFound
-        Err(e) => Err(format!("Couldn't remove from Keychain: {e}")),
+    pub fn delete(service: &str, provider: &str) -> Result<(), String> {
+        match security_framework::passwords::delete_generic_password(service, provider) {
+            Ok(()) => Ok(()),
+            Err(e) if e.code() == -25300 => Ok(()), // errSecItemNotFound
+            Err(e) => Err(format!("Couldn't remove from Keychain: {e}")),
+        }
     }
 }
 
@@ -71,62 +57,87 @@ fn keychain_delete(provider: &str) -> Result<(), String> {
 // item at ~2.5 KB, so long keys (a Google service-account file) are split
 // into numbered pieces and joined again on read.
 #[cfg(not(target_os = "macos"))]
-const PIECE: usize = 1000;
-#[cfg(not(target_os = "macos"))]
-const PIECES_TAG: &str = "hearsay-pieces:";
+mod store {
+    const PIECE: usize = 1000;
+    const PIECES_TAG: &str = "saymoth-pieces:";
+    const OLD_PIECES_TAG: &str = "hearsay-pieces:";
 
-#[cfg(not(target_os = "macos"))]
-fn entry(account: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, account).map_err(|e| format!("Couldn't open the system key store: {e}"))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn store_read(account: &str) -> Option<String> {
-    entry(account).ok()?.get_password().ok()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn keychain_get(provider: &str) -> Option<String> {
-    let first = store_read(provider)?;
-    let Some(n) = first.strip_prefix(PIECES_TAG).and_then(|n| n.parse::<usize>().ok()) else {
-        return Some(first).filter(|k| !k.trim().is_empty());
-    };
-    let mut out = String::new();
-    for i in 1..=n {
-        out.push_str(&store_read(&format!("{provider}.{i}"))?);
+    fn entry(service: &str, account: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(service, account).map_err(|e| format!("Couldn't open the system key store: {e}"))
     }
-    Some(out).filter(|k| !k.trim().is_empty())
-}
 
-#[cfg(not(target_os = "macos"))]
-fn keychain_set(provider: &str, key: &str) -> Result<(), String> {
-    keychain_delete(provider)?;
-    let save = |account: &str, value: &str| {
-        entry(account)?.set_password(value).map_err(|e| format!("Couldn't save the key securely: {e}"))
-    };
-    let chars: Vec<char> = key.chars().collect();
-    if chars.len() <= PIECE {
-        return save(provider, key);
+    fn read_item(service: &str, account: &str) -> Option<String> {
+        entry(service, account).ok()?.get_password().ok()
     }
-    let pieces: Vec<String> = chars.chunks(PIECE).map(|c| c.iter().collect()).collect();
-    for (i, p) in pieces.iter().enumerate() {
-        save(&format!("{provider}.{}", i + 1), p)?;
-    }
-    save(provider, &format!("{PIECES_TAG}{}", pieces.len()))
-}
 
-#[cfg(not(target_os = "macos"))]
-fn keychain_delete(provider: &str) -> Result<(), String> {
-    let remove = |account: &str| match entry(account)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("Couldn't remove the key: {e}")),
-    };
-    if let Some(n) = store_read(provider).and_then(|v| v.strip_prefix(PIECES_TAG).and_then(|n| n.parse::<usize>().ok())) {
-        for i in 1..=n {
-            remove(&format!("{provider}.{i}"))?;
+    fn piece_count(value: &str) -> Option<usize> {
+        value.strip_prefix(PIECES_TAG).or_else(|| value.strip_prefix(OLD_PIECES_TAG))?.parse().ok()
+    }
+
+    pub fn read(service: &str, provider: &str) -> Option<String> {
+        let first = read_item(service, provider)?;
+        let key = match piece_count(&first) {
+            None => first,
+            Some(n) => (1..=n).map(|i| read_item(service, &format!("{provider}.{i}"))).collect::<Option<String>>()?,
+        };
+        Some(key).filter(|k| !k.trim().is_empty())
+    }
+
+    pub fn write(service: &str, provider: &str, key: &str) -> Result<(), String> {
+        delete(service, provider)?;
+        let save = |account: &str, value: &str| {
+            entry(service, account)?.set_password(value).map_err(|e| format!("Couldn't save the key securely: {e}"))
+        };
+        let chars: Vec<char> = key.chars().collect();
+        if chars.len() <= PIECE {
+            return save(provider, key);
         }
+        let pieces: Vec<String> = chars.chunks(PIECE).map(|c| c.iter().collect()).collect();
+        for (i, p) in pieces.iter().enumerate() {
+            save(&format!("{provider}.{}", i + 1), p)?;
+        }
+        save(provider, &format!("{PIECES_TAG}{}", pieces.len()))
     }
-    remove(provider)
+
+    pub fn delete(service: &str, provider: &str) -> Result<(), String> {
+        let remove = |account: &str| match entry(service, account)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("Couldn't remove the key: {e}")),
+        };
+        if let Some(n) = read_item(service, provider).as_deref().and_then(piece_count) {
+            for i in 1..=n {
+                remove(&format!("{provider}.{i}"))?;
+            }
+        }
+        remove(provider)
+    }
+}
+
+/// Reads the key, first moving it over from an earlier app name if needed.
+/// The old copy is only removed once the new one is saved.
+fn read_or_move(service: &str, old_services: &[&str], provider: &str) -> Option<String> {
+    if let Some(k) = store::read(service, provider) {
+        return Some(k);
+    }
+    let (old, key) = old_services.iter().find_map(|s| store::read(s, provider).map(|k| (*s, k)))?;
+    if store::write(service, provider, &key).is_ok() {
+        let _ = store::delete(old, provider);
+    }
+    Some(key)
+}
+
+fn keychain_get(provider: &str) -> Option<String> {
+    read_or_move(SERVICE, &OLD_SERVICES, provider)
+}
+
+fn keychain_set(provider: &str, key: &str) -> Result<(), String> {
+    store::write(SERVICE, provider, key)
+}
+
+/// Also clears copies under the old names, so a removed key can't come back.
+fn keychain_delete(provider: &str) -> Result<(), String> {
+    store::delete(SERVICE, provider)?;
+    OLD_SERVICES.iter().try_for_each(|s| store::delete(s, provider))
 }
 
 fn env_get(env_var: &str) -> Option<String> {
@@ -181,4 +192,24 @@ pub fn import_env(provider: &str, env_var: &str) -> Result<(), String> {
 
 pub fn delete(provider: &str) -> Result<(), String> {
     keychain_delete(provider)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Uses its own made-up services, never the app's. macOS only: the build
+    // machines for the other systems may have no key store running.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn moves_a_key_from_the_old_name() {
+        let pid = std::process::id();
+        let (new, old) = (format!("saymoth-test-new-{pid}"), format!("saymoth-test-old-{pid}"));
+        store::write(&old, "demo", "not-a-real-key").unwrap();
+        assert_eq!(read_or_move(&new, &[&old], "demo").as_deref(), Some("not-a-real-key"));
+        assert_eq!(store::read(&new, "demo").as_deref(), Some("not-a-real-key"));
+        assert_eq!(store::read(&old, "demo"), None);
+        store::delete(&new, "demo").unwrap();
+        assert_eq!(read_or_move(&new, &[&old], "demo"), None);
+    }
 }

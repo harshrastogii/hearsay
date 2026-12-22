@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag that matches the version in src-tauri/tauri.conf.json (e.g. v0.1.0).
-# This builds Hearsay for macOS (Apple Silicon and Intel), Windows and Linux
+# This builds Saymoth for macOS (Apple Silicon and Intel), Windows and Linux
 # (x64 and ARM), signs the update files, and attaches everything to a draft
 # release. Review the draft, then publish it: installed apps update from the
 # newest published release.
@@ -31,7 +31,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --draft --title "Hearsay $GITHUB_REF_NAME" --notes-file .github/release-notes.md
+            || gh release create "$GITHUB_REF_NAME" --draft --title "Saymoth $GITHUB_REF_NAME" --notes-file .github/release-notes.md
           # A new release can take a moment to show up in the API.
           for i in 1 2 3 4 5 6; do
             id=$(gh release view "$GITHUB_REF_NAME" --json databaseId --jq .databaseId 2>/dev/null || true)
@@ -105,16 +105,16 @@ jobs:
               -H "Content-Type: application/octet-stream" --input "$1" > /dev/null
             echo "uploaded $2"
           }
-          # Only the finished installers, named like Hearsay_0.1.0_..., never
+          # Only the finished installers, named like Saymoth_0.1.0_..., never
           # the helper tools that sit next to them while bundling.
           first() { find src-tauri/target -maxdepth 6 -path "*/release/bundle/$1/*" -type f -name "$2" | head -1; }
           case "$RUNNER_OS" in
-            macOS)   upload "$(first dmg 'Hearsay_*.dmg')" "Hearsay_$NAME.dmg" ;;
-            Windows) upload "$(first nsis 'Hearsay_*-setup.exe')" "Hearsay_$NAME-setup.exe" ;;
+            macOS)   upload "$(first dmg 'Saymoth_*.dmg')" "Saymoth_$NAME.dmg" ;;
+            Windows) upload "$(first nsis 'Saymoth_*-setup.exe')" "Saymoth_$NAME-setup.exe" ;;
             Linux)
-              upload "$(first appimage 'Hearsay_*.AppImage')" "Hearsay_$NAME.AppImage"
-              upload "$(first deb 'Hearsay_*.deb')" "Hearsay_$NAME.deb"
-              upload "$(first rpm 'Hearsay-*.rpm')" "Hearsay_$NAME.rpm" ;;
+              upload "$(first appimage 'Saymoth_*.AppImage')" "Saymoth_$NAME.AppImage"
+              upload "$(first deb 'Saymoth_*.deb')" "Saymoth_$NAME.deb"
+              upload "$(first rpm 'Saymoth-*.rpm')" "Saymoth_$NAME.rpm" ;;
           esac
 
   verify:
