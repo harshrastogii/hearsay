@@ -1,6 +1,6 @@
 [package]
 name = "hearsay"
-version = "0.1.0"
+version = "0.1.1"
 description = "Compare speech-to-text providers with your own API keys"
 authors = ["Harsh Rastogi"]
 license = "MIT"

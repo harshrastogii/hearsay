@@ -1,3 +1,9 @@
+The progress bar no longer jumps back and forth while a recording uploads.
+
+- With Deepgram, ElevenLabs, Groq and Azure, the bar moved between "Uploading" and "Transcribing" for the whole upload. It now uploads, then transcribes, and only moves forward.
+- The bar fills before the results appear.
+- Hearsay builds from source on exFAT drives.
+
 ## Install
 
 **macOS** (Homebrew)

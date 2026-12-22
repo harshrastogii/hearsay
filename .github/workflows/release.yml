@@ -133,10 +133,12 @@ jobs:
             || { echo "::error::latest.json is missing a platform; re-run the failed build job before publishing"; exit 1; }
           # A draft's files are listed under API links, which are rate limited.
           # Swap them for the normal download links, which work once it's published.
-          gh api "repos/$GITHUB_REPOSITORY/releases/${{ needs.create-release.outputs.id }}/assets" --paginate \
+          gh api "repos/$GITHUB_REPOSITORY/releases/${{ needs.create-release.outputs.id }}/assets?per_page=100" \
             --jq 'map({key: .url, value: .name}) | from_entries' > names.json
-          jq --slurpfile n names.json --arg base "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/" \
-            '.platforms |= map_values(.url = (if $n[0][.url] then $base + ($n[0][.url] | @uri) else .url end))' latest.json > fixed.json
+          # The first line of the release notes shows on the app's update card.
+          notes=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body | tr -d '\r' | grep -m1 .)
+          jq --slurpfile n names.json --arg notes "$notes" --arg base "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/" \
+            '.notes = $notes | .platforms |= map_values(.url = (if $n[0][.url] then $base + ($n[0][.url] | @uri) else .url end))' latest.json > fixed.json
           jq -e '[.platforms[].url | startswith("https://github.com/")] | all' fixed.json
           mv fixed.json latest.json
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" latest.json --clobber
