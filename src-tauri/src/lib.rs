@@ -3,6 +3,7 @@ mod keys;
 mod migrate;
 mod model;
 mod providers;
+mod record;
 
 use bytes::Bytes;
 use model::*;
@@ -10,7 +11,8 @@ use providers::Reporter;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
@@ -23,6 +25,9 @@ const TEST_PHRASE: &str = "Testing one, two, three. The quick brown fox jumps ov
 #[derive(Default)]
 struct AppState {
     cancel: Mutex<Option<CancellationToken>>,
+    recording: Mutex<Option<record::Session>>,
+    /// Goes up to call off a noise reduction that's still running.
+    cleaning: Arc<AtomicU64>,
 }
 
 fn store_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -345,6 +350,144 @@ fn save_export(app: AppHandle, id: String, format: String, dest: String) -> Resu
     std::fs::write(&dest, text).map_err(|e| format!("Couldn't save: {e}"))
 }
 
+// ----------------------------------------------------------------- recording
+
+fn recordings_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("recordings");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Run something slow (disk, audio) away from the interface.
+async fn off_main<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn microphones() -> Result<Vec<record::Mic>, String> {
+    off_main(|| Ok(record::mics())).await
+}
+
+/// "granted", "ask" or "denied". With `ask`, shows the system's question if it hasn't been answered.
+#[tauri::command]
+async fn mic_access(ask: bool) -> Result<&'static str, String> {
+    off_main(move || Ok(if ask { record::permission::ask() } else { record::permission::state() })).await
+}
+
+#[tauri::command]
+async fn start_recording(app: AppHandle, mic: Option<String>, on_tick: Channel<record::Tick>) -> Result<(), String> {
+    let dir = recordings_dir(&app)?;
+    off_main(move || {
+        let state = app.state::<AppState>();
+        let mut slot = state.recording.lock().unwrap();
+        if slot.is_some() {
+            return Err("Already recording.".into());
+        }
+        *slot = Some(record::start(&dir, mic, move |t| {
+            let _ = on_tick.send(t);
+        })?);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+fn pause_recording(state: State<'_, AppState>, paused: bool) {
+    if let Some(s) = state.recording.lock().unwrap().as_ref() {
+        s.pause(paused);
+    }
+}
+
+#[tauri::command]
+async fn stop_recording(app: AppHandle, keep: bool) -> Result<Option<record::Recording>, String> {
+    off_main(move || {
+        let s = app.state::<AppState>().recording.lock().unwrap().take().ok_or("Nothing is being recorded.")?;
+        record::finish(s, keep)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn recordings(app: AppHandle) -> Result<Vec<record::Recording>, String> {
+    let dir = recordings_dir(&app)?;
+    off_main(move || Ok(record::list(&dir))).await
+}
+
+/// Save recordings a crash cut off. Called once when the app opens.
+#[tauri::command]
+async fn recover_recordings(app: AppHandle) -> Result<Vec<record::Recording>, String> {
+    let dir = recordings_dir(&app)?;
+    off_main(move || Ok(record::recover(&dir))).await
+}
+
+#[tauri::command]
+async fn waveform(app: AppHandle, name: String, bars: usize) -> Result<Vec<f32>, String> {
+    let dir = recordings_dir(&app)?;
+    off_main(move || record::wav::peaks(&record::find(&dir, &name)?, bars)).await
+}
+
+/// Path of the version to play or transcribe, made first if it needs to be.
+#[tauri::command]
+async fn clean_recording(app: AppHandle, name: String, level: String, even: bool, on_progress: Channel<f64>) -> Result<String, String> {
+    let dir = recordings_dir(&app)?;
+    let turn = app.state::<AppState>().cleaning.clone();
+    let mine = turn.fetch_add(1, Ordering::SeqCst) + 1;
+    off_main(move || {
+        let path = record::cleaned(&dir, &name, &level, even, |p| {
+            let _ = on_progress.send(p);
+            turn.load(Ordering::SeqCst) == mine
+        })?;
+        let _ = app.asset_protocol_scope().allow_file(&path);
+        Ok(path.to_string_lossy().to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn rename_recording(app: AppHandle, name: String, to: String) -> Result<record::Recording, String> {
+    let (dir, transcripts) = (recordings_dir(&app)?, store_dir(&app)?);
+    off_main(move || {
+        let (rec, moved) = record::rename(&dir, &name, &to)?;
+        relink(&transcripts, &moved);
+        Ok(rec)
+    })
+    .await
+}
+
+/// Point saved transcripts at files that were renamed, so they can still play them.
+fn relink(transcripts: &Path, moved: &[(PathBuf, PathBuf)]) {
+    for e in std::fs::read_dir(transcripts).into_iter().flatten().flatten() {
+        let Some(mut t) = std::fs::read_to_string(e.path()).ok().and_then(|s| serde_json::from_str::<Transcript>(&s).ok()) else { continue };
+        if let Some((_, new)) = moved.iter().find(|(old, _)| old.as_path() == Path::new(&t.file_path)) {
+            t.file_path = new.to_string_lossy().to_string();
+            t.file_name = new.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if let Ok(s) = serde_json::to_string(&t) {
+                let _ = std::fs::write(e.path(), s);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn delete_recording(app: AppHandle, name: String) -> Result<(), String> {
+    let dir = recordings_dir(&app)?;
+    off_main(move || record::delete(&dir, &name)).await
+}
+
+/// Copy a version of a recording to somewhere the user picked.
+#[tauri::command]
+async fn save_recording(app: AppHandle, path: String, dest: String) -> Result<(), String> {
+    let dir = recordings_dir(&app)?;
+    off_main(move || {
+        let p = Path::new(&path).canonicalize().map_err(|e| e.to_string())?;
+        if !p.starts_with(dir.canonicalize().map_err(|e| e.to_string())?) {
+            return Err("That isn't a recording.".into());
+        }
+        std::fs::copy(&p, &dest).map(|_| ()).map_err(|e| format!("Couldn't save: {e}"))
+    })
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     migrate::run();
@@ -373,9 +516,29 @@ pub fn run() {
             delete_transcript,
             render_export,
             save_export,
+            microphones,
+            mic_access,
+            start_recording,
+            pause_recording,
+            stop_recording,
+            recordings,
+            recover_recordings,
+            waveform,
+            clean_recording,
+            rename_recording,
+            delete_recording,
+            save_recording,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // Quitting while recording keeps the recording.
+            if let tauri::RunEvent::Exit = event
+                && let Some(s) = app.state::<AppState>().recording.lock().unwrap().take()
+            {
+                let _ = record::finish(s, true);
+            }
+        });
 }
 
 #[cfg(test)]

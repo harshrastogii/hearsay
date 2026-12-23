@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, AudioLines, FileAudio, History, Plus, RotateCcw, SlidersHorizontal, Upload, X } from "lucide-react";
+import { ArrowRight, AudioLines, FileAudio, History, Mic, Plus, RotateCcw, SlidersHorizontal, Upload, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Results } from "../components/Results";
@@ -17,7 +17,7 @@ const AUDIO_EXT = ["m4a", "mp3", "wav", "flac", "ogg", "oga", "opus", "webm", "m
 type Phase = "idle" | "running" | "error";
 
 export function TranscribePage() {
-  const { provider, keys, checks, settingsFor, transcript, setTranscript, go, toast } = useApp();
+  const { provider, keys, checks, settingsFor, transcript, setTranscript, go, toast, takeFile } = useApp();
   const [file, setFile] = useState<FileInfo | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [over, setOver] = useState(false);
@@ -28,6 +28,7 @@ export function TranscribePage() {
   const [started, setStarted] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [drawer, setDrawer] = useState(false);
+  const [incoming, setIncoming] = useState(() => takeFile(true) !== null);
 
   async function choose(path: string | null) {
     if (!path) return;
@@ -59,6 +60,12 @@ export function TranscribePage() {
   transcriptRef.current = transcript;
   const chooseRef = useRef(choose);
   chooseRef.current = choose;
+  // A recording sent over from the Record page.
+  useEffect(() => {
+    const path = takeFile();
+    if (path) void chooseRef.current(path).finally(() => setIncoming(false));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     let off = () => {};
     onFileDrop({ over: setOver, drop: (paths) => chooseRef.current(paths[0] ?? null) }).then((f) => (off = f));
@@ -111,8 +118,8 @@ export function TranscribePage() {
           <AnimatePresence mode="wait" initial={false}>
             {!file && transcript ? (
               <OpenedCard key="opened" name={transcript.fileName} onRerun={() => choose(transcript.filePath)} onNew={() => setTranscript(null)} />
-            ) : !file ? (
-              <DropZone key="drop" over={over} onPick={async () => choose(await pickAudio())} />
+            ) : !file && incoming ? null : !file ? (
+              <DropZone key="drop" over={over} onPick={async () => choose(await pickAudio())} onRecord={() => go("record")} />
             ) : (
               <motion.div key="file" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}>
                 <div className={cx("card p-5 transition-shadow duration-200", over && "shadow-[0_0_0_2px_#161616]")}>
@@ -224,7 +231,7 @@ export function TranscribePage() {
   );
 }
 
-function DropZone({ over, onPick }: { over: boolean; onPick: () => void }) {
+function DropZone({ over, onPick, onRecord }: { over: boolean; onPick: () => void; onRecord: () => void }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -245,9 +252,12 @@ function DropZone({ over, onPick }: { over: boolean; onPick: () => void }) {
         </motion.div>
         <div className="mt-5 text-[18px] font-medium tracking-[-0.015em]">{over ? "Drop to add it" : "Drop an audio or video file"}</div>
         <div className="mt-1.5 text-[13px] text-ink-3">m4a, mp3, wav, flac, ogg, mp4, mov and more. Multi-hour recordings are fine.</div>
-        <Button className="mt-5" onClick={onPick}>
-          Choose a file
-        </Button>
+        <div className="mt-5 flex justify-center gap-2">
+          <Button onClick={onPick}>Choose a file</Button>
+          <Button onClick={onRecord} icon={<Mic className="size-3.5" />}>
+            Record audio
+          </Button>
+        </div>
       </div>
     </motion.div>
   );

@@ -71,7 +71,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev \
-            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev pkg-config patchelf
+            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libasound2-dev pkg-config patchelf
       - name: Check the release id arrived
         shell: bash
         run: '[ -n "${{ needs.create-release.outputs.id }}" ] || { echo "::error::No release id"; exit 1; }'

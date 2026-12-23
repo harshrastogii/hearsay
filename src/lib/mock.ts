@@ -1,7 +1,7 @@
 // Browser-only preview backend (used when the page isn't running inside the
 // desktop app). Simulates the Rust commands so the UI can be designed and
 // reviewed in a normal browser. Never used in the built app.
-import type { HistoryItem, Progress, ProviderInfo, Segment, Transcript, Word } from "./types";
+import type { HistoryItem, Mic, Progress, ProviderInfo, Recording, RecTick, Segment, Transcript, Word } from "./types";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const keys: Record<string, boolean> = { deepgram: true, speechmatics: true, assemblyai: true, gladia: false, elevenlabs: false, groq: false, azure: false, google: false };
@@ -129,6 +129,35 @@ function mockTranscript(path: string, provider: string): Transcript {
   };
 }
 
+// ------------------------------------------------- recording (made-up sound)
+
+const DIR = "/Users/you/Library/recordings/";
+const mics: Mic[] = [
+  { id: "builtin", name: "MacBook Pro Microphone", default: true },
+  { id: "usb", name: "USB Microphone", default: false },
+];
+const rec = (name: string, duration: number, daysAgo: number): Recording => ({
+  name, path: `${DIR}${name}.wav`, duration, size: Math.round(duration * 96_000) + 44, createdAt: new Date(Date.now() - daysAgo * 86400_000).toISOString(),
+});
+let recs: Recording[] = [rec("Creek planning notes", 24, 0.05), rec("Interview with Margaret", 1284, 1.1), rec("Ideas on the drive home", 163, 2.2)];
+let live: { t: number; paused: boolean; timer: ReturnType<typeof setInterval> } | null = null;
+let cleaning = 0;
+
+/** Looks like talking: phrases with gaps between them. */
+const talk = (t: number) => Math.max(0, Math.sin(t * 1.1) + 0.45) * (0.35 + 0.65 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 3.1))) * 0.55;
+
+/** A short tone with hiss, or without it for the cleaned version, to try the player with. */
+export function demoAudio(path: string): string {
+  const [rate, secs] = [16_000, 24];
+  const b = new DataView(new ArrayBuffer(44 + rate * secs * 2));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); b.setUint32(4, b.byteLength - 8, true); text(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); text(36, "data"); b.setUint32(40, rate * secs * 2, true);
+  const hiss = path.includes("/cleaned/") ? 0 : 0.03;
+  for (let i = 0; i < rate * secs; i++) b.setInt16(44 + i * 2, (Math.sin((i / rate) * 1382) * talk(i / rate) * 0.3 + (Math.random() - 0.5) * hiss) * 32767, true);
+  return URL.createObjectURL(new Blob([b.buffer], { type: "audio/wav" }));
+}
+
 type Emit = (p: Progress) => void;
 
 async function run(emit: Emit, steps: [string, string, number, number][]) {
@@ -200,6 +229,52 @@ export async function handle(cmd: string, a: Record<string, any>): Promise<unkno
     case "delete_transcript": delete store[a.id]; return;
     case "render_export": return store[a.id]?.plain ?? "";
     case "save_export": await sleep(200); return;
+    case "microphones": return mics;
+    case "mic_access": {
+      await sleep(200);
+      return new URLSearchParams(window.location.search).get("mic") === "denied" ? "denied" : "granted"; // ?mic=denied
+    }
+    case "start_recording": {
+      const s = { t: 0, paused: false, timer: 0 as unknown as ReturnType<typeof setInterval> };
+      s.timer = setInterval(() => {
+        if (!s.paused) s.t += 0.04;
+        const lost = new URLSearchParams(window.location.search).get("mic") === "lost" && s.t > 3; // ?mic=lost
+        (a.onTick as (t: RecTick) => void)({ seconds: s.t, peak: s.paused ? 0 : talk(s.t) + Math.random() * 0.02, paused: s.paused, stopped: lost ? "The microphone was disconnected." : null });
+      }, 40);
+      live = s;
+      return;
+    }
+    case "pause_recording": if (live) live.paused = a.paused; return;
+    case "stop_recording": {
+      if (!live) throw "Nothing is being recorded.";
+      clearInterval(live.timer);
+      const r = rec("Recording 2026-12-23 at 10.15.32", live.t, 0);
+      live = null;
+      await sleep(150);
+      if (!a.keep) return null;
+      recs = [r, ...recs];
+      return r;
+    }
+    case "recordings": return recs;
+    case "recover_recordings": return [];
+    case "waveform": return Array.from({ length: a.bars }, (_, i) => talk((i / a.bars) * 24) + 0.01);
+    case "clean_recording": {
+      if (a.level === "off" && !a.even) return `${DIR}${a.name}.wav`;
+      const mine = ++cleaning;
+      for (let i = 0; i <= 12; i++) {
+        if (cleaning !== mine) throw "Cancelled.";
+        a.onProgress(i / 12);
+        await sleep(70);
+      }
+      return `${DIR}cleaned/${a.name} (noise reduction ${a.level}).wav`;
+    }
+    case "rename_recording": {
+      const r = { ...recs.find((x) => x.name === a.name)!, name: a.to, path: `${DIR}${a.to}.wav` };
+      recs = recs.map((x) => (x.name === a.name ? r : x));
+      return r;
+    }
+    case "delete_recording": recs = recs.filter((x) => x.name !== a.name); return;
+    case "save_recording": await sleep(200); return;
   }
   throw `mock: unknown command ${cmd}`;
 }

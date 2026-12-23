@@ -121,6 +121,16 @@
     }
   }
 
+  /* recording light */
+  .rec-dot {
+    animation: rec-dot 1.6s ease-in-out infinite;
+  }
+  @keyframes rec-dot {
+    50% {
+      opacity: 0.35;
+    }
+  }
+
   /* radix popper content */
   .pop {
     transform-origin: var(--radix-select-content-transform-origin, var(--radix-popover-content-transform-origin));
@@ -148,7 +158,8 @@
   .pop {
     animation: fade 150ms ease both;
   }
-  .sheen {
+  .sheen,
+  .rec-dot {
     animation: none;
   }
   @keyframes fade {

@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, inTauri } from "./api";
 import type { CheckResult, KeyStatus, ProviderInfo, Settings, Transcript } from "./types";
 
-export type Page = "transcribe" | "history" | "providers";
+export type Page = "transcribe" | "record" | "history" | "providers";
 
 export interface LastCheck {
   ok: boolean;
@@ -54,6 +54,10 @@ interface Ctx {
   deletePreset: (name: string) => void;
   transcript: Transcript | null;
   setTranscript: (t: Transcript | null) => void;
+  /** Open the Transcribe page with this file ready to go. */
+  transcribeFile: (path: string) => void;
+  /** The file handed over. Taking it clears it; peeking leaves it. */
+  takeFile: (peek?: boolean) => string | null;
   toasts: Toast[];
   toast: (text: string, tone?: Toast["tone"]) => void;
   sidebarCollapsed: boolean;
@@ -73,6 +77,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [sidebarCollapsed, setSidebarCollapsedRaw] = useState<boolean>(() => load("sidebar", false));
+
+  const handedOver = useRef<string | null>(null);
 
   const refreshKeys = useCallback(async () => setKeys(await api.keyStatus()), []);
 
@@ -155,6 +161,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }),
     transcript,
     setTranscript,
+    transcribeFile: (path) => {
+      handedOver.current = path;
+      setPage("transcribe");
+    },
+    takeFile: (peek) => {
+      const path = handedOver.current;
+      if (!peek) handedOver.current = null;
+      return path;
+    },
     toasts,
     toast: (text, tone = "neutral") => {
       const id = Date.now() + Math.random();

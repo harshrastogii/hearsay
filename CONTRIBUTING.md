@@ -46,7 +46,7 @@ The interface follows a few rules: real progress rather than spinners, short eas
 ## Releasing
 
 1. Set the new version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, and replace what's new at the top of `.github/release-notes.md`. Its first line shows on the app's update card.
-2. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Commit, then tag and push: `git tag v0.3.0 && git push origin v0.3.0`.
 3. The **Release** workflow builds every platform and attaches the files to a draft release. Its last job checks that `latest.json` lists all five platforms; if it fails, re-run the failed build job.
 4. Check the draft and publish it. Installed copies of Saymoth see the update within a few hours, or straight away with **Check for updates**.
 

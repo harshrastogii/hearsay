@@ -9,6 +9,13 @@
     "core:default",
     "core:window:allow-start-dragging",
     "opener:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "x-apple.systempreferences:*" },
+        { "url": "ms-settings:*" }
+      ]
+    },
     "dialog:default",
     "updater:default",
     "process:allow-restart"

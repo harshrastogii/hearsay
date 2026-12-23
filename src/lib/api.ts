@@ -1,6 +1,6 @@
 import type {
-  CheckResult, ExportFormat, FileInfo, HistoryItem, KeyStatus, Progress,
-  ProviderInfo, Settings, Transcript,
+  CheckResult, ExportFormat, FileInfo, HistoryItem, KeyStatus, Mic, NoiseLevel, Progress,
+  ProviderInfo, Recording, RecTick, Settings, Transcript,
 } from "./types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -14,10 +14,10 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   return invoke<T>(cmd, args);
 }
 
-async function channel(onProgress: (p: Progress) => void) {
+async function channel<T = Progress>(onProgress: (p: T) => void) {
   if (!inTauri) return onProgress;
   const { Channel } = await import("@tauri-apps/api/core");
-  const ch = new Channel<Progress>();
+  const ch = new Channel<T>();
   ch.onmessage = onProgress;
   return ch;
 }
@@ -47,6 +47,21 @@ export const api = {
   deleteTranscript: (id: string) => call<void>("delete_transcript", { id }),
   renderExport: (id: string, format: ExportFormat) => call<string>("render_export", { id, format }),
   saveExport: (id: string, format: ExportFormat, dest: string) => call<void>("save_export", { id, format, dest }),
+
+  microphones: () => call<Mic[]>("microphones"),
+  micAccess: (ask: boolean) => call<"granted" | "ask" | "denied">("mic_access", { ask }),
+  startRecording: async (mic: string | null, onTick: (t: RecTick) => void) => call<void>("start_recording", { mic, onTick: await channel(onTick) }),
+  pauseRecording: (paused: boolean) => call<void>("pause_recording", { paused }),
+  stopRecording: (keep: boolean) => call<Recording | null>("stop_recording", { keep }),
+  recordings: () => call<Recording[]>("recordings"),
+  recoverRecordings: () => call<Recording[]>("recover_recordings"),
+  waveform: (name: string, bars: number) => call<number[]>("waveform", { name, bars }),
+  /** Path of the chosen version. "off" without evening is the original itself. */
+  cleanRecording: async (name: string, level: NoiseLevel, even: boolean, onProgress: (p: number) => void) =>
+    call<string>("clean_recording", { name, level, even, onProgress: await channel(onProgress) }),
+  renameRecording: (name: string, to: string) => call<Recording>("rename_recording", { name, to }),
+  deleteRecording: (name: string) => call<void>("delete_recording", { name }),
+  saveRecording: (path: string, dest: string) => call<void>("save_recording", { path, dest }),
 };
 
 /** Ask the OS for an audio file. */
@@ -79,8 +94,19 @@ export async function openUrl(url: string) {
   await openUrl(url);
 }
 
+/** Show a file in Finder or the file manager. */
+export async function reveal(path: string) {
+  if (!inTauri) return;
+  const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+  await revealItemInDir(path);
+}
+
+/** Open the system's page for microphone permissions. */
+export const openMicSettings = () =>
+  openUrl(/Windows/i.test(navigator.userAgent) ? "ms-settings:privacy-microphone" : "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
+
 export async function audioSrc(path: string): Promise<string | null> {
-  if (!inTauri) return null;
+  if (!inTauri) return path.includes("/recordings/") ? (await import("./mock")).demoAudio(path) : null;
   const { convertFileSrc } = await import("@tauri-apps/api/core");
   return convertFileSrc(path);
 }

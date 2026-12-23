@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from "motion/react";
-import { AudioLines, CheckCircle2, ChevronDown, History, KeyRound, PanelLeft, ShieldCheck, XCircle } from "lucide-react";
+import { AudioLines, CheckCircle2, ChevronDown, History, KeyRound, Mic, PanelLeft, ShieldCheck, XCircle } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import type { ReactNode } from "react";
-import { cx } from "../lib/format";
+import { clock, cx } from "../lib/format";
+import { useRecorder } from "../lib/recorder";
 import { providerStatus, useApp, type Page } from "../lib/state";
 import { keyStore, os, thisDevice } from "../lib/platform";
 import { ProviderMark } from "./ui";
@@ -10,6 +11,7 @@ import { Updates } from "./Updates";
 
 const NAV: { id: Page; label: string; icon: typeof AudioLines }[] = [
   { id: "transcribe", label: "Transcribe", icon: AudioLines },
+  { id: "record", label: "Record", icon: Mic },
   { id: "history", label: "History", icon: History },
   { id: "providers", label: "Providers & keys", icon: KeyRound },
 ];
@@ -34,6 +36,8 @@ export function Logo({ collapsed }: { collapsed?: boolean }) {
 
 export function Sidebar() {
   const { page, go, sidebarCollapsed: collapsed, setSidebarCollapsed, available, keys, checks } = useApp();
+  const rec = useRecorder();
+  const recording = rec.phase === "recording" || rec.phase === "paused";
   const ready = available.filter((p) => providerStatus(keys, checks, p.id).tone === "good").length;
   return (
     <motion.aside
@@ -77,6 +81,12 @@ export function Sidebar() {
               )}
               <n.icon className="relative size-[17px] shrink-0" strokeWidth={1.6} />
               {!collapsed && <span className="relative font-[450]">{n.label}</span>}
+              {n.id === "record" && recording && (
+                <span className={cx("num flex items-center gap-1.5 text-[11.5px] text-ink-2", collapsed ? "absolute right-1.5 top-1.5" : "relative ml-auto")} title={rec.phase === "paused" ? "Paused" : "Recording"}>
+                  <span className={cx("size-1.5 rounded-full", rec.phase === "paused" ? "bg-ink-4" : "rec-dot bg-[#e5484d]")} />
+                  {!collapsed && clock(rec.seconds)}
+                </span>
+              )}
             </button>
           );
         })}

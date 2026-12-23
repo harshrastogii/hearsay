@@ -1,8 +1,10 @@
 import { AnimatePresence, motion } from "motion/react";
 import { Sidebar, Toasts } from "./components/Shell";
 import { AppProvider, useApp } from "./lib/state";
+import { RecorderProvider } from "./lib/recorder";
 import { HistoryPage } from "./pages/History";
 import { ProvidersPage } from "./pages/Providers";
+import { RecordPage } from "./pages/Record";
 import { TranscribePage } from "./pages/Transcribe";
 
 function Pages() {
@@ -19,6 +21,7 @@ function Pages() {
           className="min-h-full"
         >
           {page === "transcribe" && <TranscribePage />}
+          {page === "record" && <RecordPage />}
           {page === "history" && <HistoryPage />}
           {page === "providers" && <ProvidersPage />}
         </motion.div>
@@ -30,11 +33,13 @@ function Pages() {
 export default function App() {
   return (
     <AppProvider>
-      <div className="flex h-full gap-2.5 p-2.5 pr-0">
-        <Sidebar />
-        <Pages />
-      </div>
-      <Toasts />
+      <RecorderProvider>
+        <div className="flex h-full gap-2.5 p-2.5 pr-0">
+          <Sidebar />
+          <Pages />
+        </div>
+        <Toasts />
+      </RecorderProvider>
     </AppProvider>
   );
 }

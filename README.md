@@ -25,11 +25,15 @@ Saymoth puts eight providers behind one interface. You paste a key once; the app
 - **Settings that match each provider:** language, speaker labels and custom words work everywhere; each provider adds its own options (models, regions, speaker counts and more). The app warns you about combinations a provider won't accept.
 - **Check connection:** a real five-second test with live progress: key found, server reached, key accepted, clip transcribed, words compared. Turn the test clip off for a free key-only check.
 - **A readable result:** speaker activity over time, talk time per speaker, confidence, and a transcript you can search, play back word by word, and click to jump to.
+- **Built-in recorder:** record from any microphone, pause and resume, and send it straight to a transcript. It's written to disk as you speak, so a crash costs about a second. Noise reduction (Low, Medium, High) and volume evening make a separate copy you can compare with the original as it plays; the original is never changed.
 - **Exports:** plain text, text with speakers, timestamped text, SRT and VTT subtitles, and JSON.
 - **History and cache:** every transcript is saved locally. The same file with the same settings opens from history instead of being paid for twice.
 - **Long recordings:** for providers with size or length limits, Saymoth converts and splits the audio with ffmpeg and stitches the parts back together.
 
 <table>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/record.png" alt="Record page with a finished recording, noise reduction settings and a list of recordings" /></td>
+  </tr>
   <tr>
     <td><img src="docs/screenshots/providers.png" alt="Providers and keys page" /></td>
     <td><img src="docs/screenshots/history.png" alt="History page" /></td>
@@ -127,4 +131,4 @@ Ideas and pull requests are welcome.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Noise reduction uses RNNoise; see [third-party notices](THIRD-PARTY-NOTICES.md).

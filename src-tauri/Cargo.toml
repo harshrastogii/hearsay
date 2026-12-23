@@ -1,6 +1,6 @@
 [package]
 name = "saymoth"
-version = "0.2.0"
+version = "0.3.0"
 description = "Compare speech-to-text providers with your own API keys"
 authors = ["Harsh Rastogi"]
 license = "MIT"
@@ -33,6 +33,11 @@ bytes = "1.12.2"
 tauri-plugin-dialog = "2.9.0"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "stream"] }
 jsonwebtoken = "9"
+cpal = { version = "0.18", default-features = false }
+nnnoiseless = { version = "0.5", default-features = false }
+rubato = "5"
+ringbuf = "0.6"
+trash = "5"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -48,6 +53,10 @@ tauri-plugin-process = "2.4.0"
 tauri-plugin-updater = "2.14.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-foundation = "0.3"
 security-framework = "3.7.0"
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -56,3 +65,11 @@ keyring = { version = "3.6", features = ["windows-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
 
+
+# Noise reduction is unusably slow unoptimised, even in development.
+[profile.dev.package.nnnoiseless]
+opt-level = 3
+[profile.dev.package.rustfft]
+opt-level = 3
+[profile.dev.package.rubato]
+opt-level = 3

@@ -113,4 +113,27 @@ export interface FileInfo {
   ext: string;
 }
 
+export interface Mic {
+  id: string;
+  name: string;
+  default: boolean;
+}
+
+export interface RecTick {
+  seconds: number;
+  peak: number;
+  paused: boolean;
+  stopped: string | null;
+}
+
+export interface Recording {
+  name: string;
+  path: string;
+  createdAt: string;
+  duration: number;
+  size: number;
+}
+
+export type NoiseLevel = "off" | "low" | "medium" | "high";
+
 export type ExportFormat = "txt" | "speakers" | "timestamped" | "srt" | "vtt" | "json";
