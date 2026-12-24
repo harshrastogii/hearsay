@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Made by scripts/build-ffmpeg.sh
+src-tauri/binaries

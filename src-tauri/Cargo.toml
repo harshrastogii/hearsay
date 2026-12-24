@@ -1,6 +1,6 @@
 [package]
 name = "saymoth"
-version = "0.4.0"
+version = "0.5.0"
 description = "Compare speech-to-text providers with your own API keys"
 authors = ["Harsh Rastogi"]
 license = "MIT"

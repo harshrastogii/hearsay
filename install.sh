@@ -42,7 +42,6 @@ case "$(uname -s)" in
     hdiutil detach -quiet "$mnt"
     say "Saymoth is installed in $dest."
     echo "Open it from Launchpad or Spotlight, or run: open -a Saymoth"
-    command -v ffmpeg >/dev/null 2>&1 || echo "Optional: 'brew install ffmpeg' lets Groq, Azure and Google take large files."
     ;;
 
   Linux)
@@ -71,7 +70,6 @@ DESKTOP
     if ! ldconfig -p 2>/dev/null | grep -q 'libfuse.so.2'; then
       echo "AppImages need FUSE 2. On Ubuntu or Debian: sudo apt install libfuse2   (Ubuntu 24.04+: libfuse2t64)"
     fi
-    command -v ffmpeg >/dev/null 2>&1 || echo "Optional: install ffmpeg so Groq, Azure and Google can take large files."
     ;;
 
   *) fail "This script is for macOS and Linux. On Windows, see https://github.com/$REPO#install" ;;

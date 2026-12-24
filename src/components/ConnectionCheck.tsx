@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { Check, RotateCw, X } from "lucide-react";
 import { useState } from "react";
-import { api } from "../lib/api";
+import { api, NOT_NOW } from "../lib/api";
 import { cx } from "../lib/format";
 import { useApp } from "../lib/state";
 import type { CheckResult, Progress, ProviderInfo } from "../lib/types";
@@ -57,6 +57,7 @@ export function ConnectionCheck({ provider, disabled }: { provider: ProviderInfo
       toast(r.ok ? `${provider.name} is working` : `${provider.name}: unexpected result`, r.ok ? "good" : "bad");
     } catch (e) {
       const msg = String(e);
+      if (msg === NOT_NOW) return setPhase("idle"); // says nothing about the connection
       setError({ msg, stage: (last as Progress | null)?.stage ?? "key" });
       recordCheck(provider.id, { ok: false, full, heard: null, expected: "", matchPct: null, latencyMs: 0, model: null, message: msg });
       setPhase("fail");

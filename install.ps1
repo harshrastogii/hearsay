@@ -22,6 +22,3 @@ Remove-Item $setup -Force -ErrorAction SilentlyContinue
 if ($p.ExitCode -ne 0) { throw "The installer stopped with code $($p.ExitCode)." }
 
 Write-Host "Saymoth is installed. Find it in the Start menu." -ForegroundColor Green
-if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-  Write-Host "Optional: 'winget install Gyan.FFmpeg' lets Groq, Azure and Google take large files."
-}

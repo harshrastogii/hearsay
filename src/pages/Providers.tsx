@@ -202,7 +202,7 @@ function KeyField({ p }: { p: ProviderInfo }) {
           <motion.div key="saved" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16 }} className="flex items-center gap-2">
             <div className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-[11px] bg-[#f7f7f6] px-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
               <Lock className="size-3.5 shrink-0 text-ink-3" />
-              <span className="num min-w-0 truncate text-[12.5px] text-ink-2">{k?.hint}</span>
+              <span className="num min-w-0 truncate text-[12.5px] text-ink-2">{k?.hint ?? "••••••••••••"}</span>
               <span className={cx("ml-auto shrink-0 whitespace-nowrap text-[11.5px]", k?.source === "env" ? "text-warn" : "text-ink-3")}>
                 {k?.source === "env" ? `From $${p.envVar}` : `In ${keyStore}`}
               </span>
@@ -230,8 +230,12 @@ function KeyField({ p }: { p: ProviderInfo }) {
                 title="Remove key"
                 className="w-9 px-0"
                 onClick={async () => {
-                  setKey(p.id, await api.deleteKey(p.id));
-                  toast(`${p.name} key removed`);
+                  try {
+                    setKey(p.id, await api.deleteKey(p.id));
+                    toast(`${p.name} key removed`);
+                  } catch (e) {
+                    toast(String(e), "bad");
+                  }
                 }}
               >
                 <Trash2 className="size-3.5" />

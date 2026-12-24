@@ -22,26 +22,54 @@ async function channel<T = Progress>(onProgress: (p: T) => void) {
   return ch;
 }
 
+const LOCKED = "keychain-locked";
+/** The person chose not to let macOS ask. */
+export const NOT_NOW = "Saymoth needs to open your saved API key to do this.";
+
+let explain: ((provider: string) => Promise<void>) | null = null;
+let explaining: Promise<void> | null = null;
+
+/** Called when macOS would ask for the login password. Resolves once keys can be read. */
+export function onLocked(f: (provider: string) => Promise<void>) {
+  explain = f;
+  return () => void (explain = null);
+}
+
+/** Do something that needs a saved key. If macOS would ask first, explain, then try again. */
+async function withKey<T>(provider: string, act: () => Promise<T>): Promise<T> {
+  try {
+    return await act();
+  } catch (e) {
+    if (String(e) !== LOCKED) throw e;
+    if (!explain) throw NOT_NOW;
+    await (explaining ??= explain(provider).finally(() => (explaining = null)));
+    return act();
+  }
+}
+
 export const api = {
   providers: () => call<ProviderInfo[]>("providers"),
   keyStatus: () => call<Record<string, KeyStatus>>("key_status"),
-  saveKey: (provider: string, key: string) => call<KeyStatus>("save_key", { provider, key }),
-  saveKeyFile: (provider: string, path: string) => call<KeyStatus>("save_key_file", { provider, path }),
-  importEnvKey: (provider: string) => call<KeyStatus>("import_env_key", { provider }),
-  deleteKey: (provider: string) => call<KeyStatus>("delete_key", { provider }),
+  saveKey: (provider: string, key: string) => withKey(provider, () => call<KeyStatus>("save_key", { provider, key })),
+  saveKeyFile: (provider: string, path: string) => withKey(provider, () => call<KeyStatus>("save_key_file", { provider, path })),
+  importEnvKey: (provider: string) => withKey(provider, () => call<KeyStatus>("import_env_key", { provider })),
+  deleteKey: (provider: string) => withKey(provider, () => call<KeyStatus>("delete_key", { provider })),
+  /** Lets macOS ask for the login password, if it needs to. */
+  unlockKeys: (provider: string) => call<KeyStatus>("unlock_keys", { provider }),
   async checkProvider(provider: string, settings: Settings, full: boolean, onProgress: (p: Progress) => void) {
-    return call<CheckResult>("check_provider", { provider, settings, full, onProgress: await channel(onProgress) });
+    return withKey(provider, async () => call<CheckResult>("check_provider", { provider, settings, full, onProgress: await channel(onProgress) }));
   },
-  fileInfo: (path: string) => call<FileInfo>("file_info", { path }),
+  /** The recordings among these files and folders, and the names of any others. */
+  audioFiles: (paths: string[]) => call<{ files: FileInfo[]; skipped: string[] }>("audio_files", { paths }),
   async transcribe(
     path: string, provider: string, settings: Settings, useCache: boolean,
-    durationHint: number | null, onProgress: (p: Progress) => void,
+    durationHint: number | null, onProgress: (p: Progress) => void, job = "main",
   ) {
-    return call<Transcript>("transcribe", {
-      path, provider, settings, useCache, durationHint, onProgress: await channel(onProgress),
-    });
+    return withKey(provider, async () =>
+      call<Transcript>("transcribe", { path, provider, settings, useCache, durationHint, job, onProgress: await channel(onProgress) }),
+    );
   },
-  cancel: () => call<void>("cancel"),
+  cancel: (job = "main") => call<void>("cancel", { job }),
   /** Change what a line says. `was` is the line as it was on screen. */
   editLine: (id: string, line: number, was: string, text: string) => call<Transcript>("edit_line", { id, line, was, text }),
   nameSpeaker: (id: string, speakers: string[], name: string) => call<Transcript>("name_speaker", { id, speakers, name }),
@@ -51,6 +79,8 @@ export const api = {
   deleteTranscript: (id: string) => call<void>("delete_transcript", { id }),
   renderExport: (id: string, format: ExportFormat) => call<string>("render_export", { id, format }),
   saveExport: (id: string, format: ExportFormat, dest: string) => call<void>("save_export", { id, format, dest }),
+  /** Save several into a folder. Returns how many were saved. */
+  saveExports: (ids: string[], format: ExportFormat, suffix: string, folder: string) => call<number>("save_exports", { ids, format, suffix, folder }),
 
   microphones: () => call<Mic[]>("microphones"),
   micAccess: (ask: boolean) => call<"granted" | "ask" | "denied">("mic_access", { ask }),
@@ -68,15 +98,21 @@ export const api = {
   saveRecording: (path: string, dest: string) => call<void>("save_recording", { path, dest }),
 };
 
-/** Ask the OS for an audio file. */
-export async function pickAudio(): Promise<string | null> {
-  if (!inTauri) return "/Users/you/Recordings/Team sync – 12 Dec.m4a";
+/** Ask the OS for audio files. */
+export async function pickAudio(): Promise<string[]> {
+  if (!inTauri) return ["Team sync – 12 Dec.m4a", "Interview 2 – Margaret.mp3", "Interview 10 – Tomasz.mp3", "Council meeting.wav", "Broken file.m4a"].map((n) => `/Users/you/Recordings/${n}`);
   const { open } = await import("@tauri-apps/plugin-dialog");
   const p = await open({
-    multiple: false,
+    multiple: true,
     filters: [{ name: "Audio & video", extensions: ["m4a", "mp3", "wav", "flac", "ogg", "oga", "opus", "webm", "mp4", "aac", "mov", "wma", "aiff", "aif"] }],
   });
-  return typeof p === "string" ? p : null;
+  return p ?? [];
+}
+
+export async function pickFolder(): Promise<string | null> {
+  if (!inTauri) return "/Users/you/Documents/Transcripts";
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  return open({ directory: true, multiple: false });
 }
 
 export async function pickJson(): Promise<string | null> {

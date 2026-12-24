@@ -25,7 +25,8 @@ const TEST_PHRASE: &str = "Testing one, two, three. The quick brown fox jumps ov
 
 #[derive(Default)]
 struct AppState {
-    cancel: Mutex<Option<CancellationToken>>,
+    /// Transcriptions under way, by the name the interface gave each one.
+    cancel: Mutex<HashMap<String, CancellationToken>>,
     recording: Mutex<Option<record::Session>>,
     /// Held while a transcript is being changed, so fast clicks can't overwrite
     /// each other. Keeps what to go back to, oldest first.
@@ -61,41 +62,59 @@ fn providers() -> Vec<ProviderInfo> {
     providers::all()
 }
 
+// Keys are read away from the main thread: macOS may stop to ask the person
+// something, and the window has to keep working meanwhile.
+
 #[tauri::command]
-fn key_status() -> HashMap<String, keys::KeyStatus> {
-    providers::all()
-        .into_iter()
-        .filter(|p| p.available)
-        .map(|p| (p.id.clone(), keys::status(&p.id, &p.env_var)))
-        .collect()
+async fn key_status() -> Result<HashMap<String, keys::KeyStatus>, String> {
+    off_main(|| {
+        let all: Vec<_> = providers::all().into_iter().filter(|p| p.available).collect();
+        let found = keys::statuses(all.iter().map(|p| (p.id.as_str(), p.env_var.as_str())));
+        Ok(all.iter().map(|p| p.id.clone()).zip(found).collect())
+    })
+    .await
+}
+
+/// Change a saved key, then say how it stands.
+async fn change_key(provider: String, change: impl FnOnce(&ProviderInfo) -> Result<(), String> + Send + 'static) -> Result<keys::KeyStatus, String> {
+    let info = providers::find(&provider)?;
+    off_main(move || {
+        change(&info)?;
+        Ok(keys::status(&info.id, &info.env_var))
+    })
+    .await
 }
 
 #[tauri::command]
-fn save_key(provider: String, key: String) -> Result<keys::KeyStatus, String> {
-    let info = providers::find(&provider)?;
-    keys::save(&provider, &key)?;
-    Ok(keys::status(&provider, &info.env_var))
+async fn save_key(provider: String, key: String) -> Result<keys::KeyStatus, String> {
+    change_key(provider, move |p| keys::save(&p.id, &key)).await
 }
 
 #[tauri::command]
-fn save_key_file(provider: String, path: String) -> Result<keys::KeyStatus, String> {
-    let info = providers::find(&provider)?;
-    keys::save_file(&provider, &path)?;
-    Ok(keys::status(&provider, &info.env_var))
+async fn save_key_file(provider: String, path: String) -> Result<keys::KeyStatus, String> {
+    change_key(provider, move |p| keys::save_file(&p.id, &path)).await
 }
 
 #[tauri::command]
-fn import_env_key(provider: String) -> Result<keys::KeyStatus, String> {
-    let info = providers::find(&provider)?;
-    keys::import_env(&provider, &info.env_var)?;
-    Ok(keys::status(&provider, &info.env_var))
+async fn import_env_key(provider: String) -> Result<keys::KeyStatus, String> {
+    change_key(provider, |p| keys::import_env(&p.id, &p.env_var)).await
 }
 
 #[tauri::command]
-fn delete_key(provider: String) -> Result<keys::KeyStatus, String> {
-    let info = providers::find(&provider)?;
-    keys::delete(&provider)?;
-    Ok(keys::status(&provider, &info.env_var))
+async fn delete_key(provider: String) -> Result<keys::KeyStatus, String> {
+    change_key(provider, |p| keys::delete(&p.id)).await
+}
+
+/// Called once the interface has explained the macOS password box.
+#[tauri::command]
+async fn unlock_keys(provider: String) -> Result<keys::KeyStatus, String> {
+    change_key(provider, |p| keys::unlock(&p.id)).await
+}
+
+/// The key for a service, or `missing` if there's none.
+async fn key_for(info: &ProviderInfo, missing: String) -> Result<String, String> {
+    let (id, env) = (info.id.clone(), info.env_var.clone());
+    off_main(move || keys::get(&id, &env)).await?.ok_or(missing)
 }
 
 fn normalise(text: &str) -> Vec<String> {
@@ -121,7 +140,7 @@ async fn check_provider(provider: String, settings: Settings, full: bool, on_pro
     let started = Instant::now();
 
     rep.emit("key", "Looking for your API key", 4.0, None);
-    let key = keys::get(&provider, &info.env_var).ok_or("No API key saved for this provider yet.")?;
+    let key = key_for(&info, "No API key saved for this provider yet.".into()).await?;
     tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     rep.emit("key", "API key found", 12.0, Some("Stored in your Keychain".into()));
 
@@ -186,21 +205,66 @@ struct FileInfo {
     ext: String,
 }
 
-#[tauri::command]
-fn file_info(app: AppHandle, path: String) -> Result<FileInfo, String> {
-    let p = Path::new(&path);
-    // Let the player read just this file (nothing else on disk is exposed).
-    let _ = app.asset_protocol_scope().allow_file(p);
-    let meta = std::fs::metadata(p).map_err(|e| format!("Can't read that file: {e}"))?;
-    if !meta.is_file() {
-        return Err("That's a folder, not an audio file.".into());
+const AUDIO: [&str; 14] = ["m4a", "mp3", "wav", "flac", "ogg", "oga", "opus", "webm", "mp4", "aac", "mov", "wma", "aiff", "aif"];
+
+#[derive(Default, serde::Serialize)]
+struct Found {
+    files: Vec<FileInfo>,
+    /// Names of files that aren't audio or video, or can't be read.
+    skipped: Vec<String>,
+}
+
+/// The recordings among these files and folders. Folders are looked into, but
+/// not the folders inside them.
+fn find_audio(paths: &[String]) -> Found {
+    let mut found = Found::default();
+    let named = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for path in paths.iter().map(PathBuf::from) {
+        let inside = path.is_dir();
+        let files = if inside { std::fs::read_dir(&path).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default() } else { vec![path] };
+        for p in files {
+            let (name, ext) = (named(&p), p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default());
+            match std::fs::metadata(&p) {
+                // Hidden files include the "._" ones macOS leaves on other drives.
+                Ok(m) if m.is_file() && AUDIO.contains(&ext.as_str()) && !name.starts_with('.') => {
+                    found.files.push(FileInfo { name, path: p.to_string_lossy().to_string(), size: m.len(), ext });
+                }
+                _ if !inside => found.skipped.push(name),
+                _ => {}
+            }
+        }
     }
-    Ok(FileInfo {
-        name: p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-        path: path.clone(),
-        size: meta.len(),
-        ext: p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default(),
-    })
+    found
+}
+
+#[tauri::command]
+async fn audio_files(app: AppHandle, paths: Vec<String>) -> Result<Found, String> {
+    let found = off_main(move || Ok(find_audio(&paths))).await?;
+    for f in &found.files {
+        // Let the player read just these files (nothing else on disk is exposed).
+        let _ = app.asset_protocol_scope().allow_file(&f.path);
+    }
+    Ok(found)
+}
+
+/// Keeps a Mac from going to sleep in the middle of a transcription. The screen
+/// can still turn off. Ends by itself if the app does.
+struct Awake(Option<std::process::Child>);
+
+impl Awake {
+    fn new() -> Self {
+        let mac = cfg!(target_os = "macos");
+        Self(mac.then(|| std::process::Command::new("/usr/bin/caffeinate").args(["-i", "-w", &std::process::id().to_string()]).spawn().ok()).flatten())
+    }
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        if let Some(c) = &mut self.0 {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
 }
 
 #[tauri::command]
@@ -212,12 +276,17 @@ async fn transcribe(
     settings: Settings,
     use_cache: bool,
     duration_hint: Option<f64>,
+    job: String,
     on_progress: Channel<Progress>,
 ) -> Result<Transcript, String> {
     let info = providers::find(&provider)?;
     let s = providers::with_defaults(&info, &settings);
     let mut rep = Reporter::new(Some(on_progress));
     rep.est_secs = providers::estimate_secs(&provider, duration_hint.unwrap_or(60.0));
+
+    // Ready before the file is read, so Cancel works from the first moment.
+    let token = CancellationToken::new();
+    state.cancel.lock().unwrap().insert(job.clone(), token.clone());
 
     rep.emit("read", "Reading file", 1.0, None);
     let audio = tokio::fs::read(&path).await.map_err(|e| format!("Can't read the file: {e}"))?;
@@ -236,20 +305,20 @@ async fn transcribe(
             }
         }
     }
-    let key = keys::get(&provider, &info.env_var).ok_or_else(|| format!("Add your {} API key in Providers first.", info.name))?;
+    let key = key_for(&info, format!("Add your {} API key in Providers first.", info.name)).await?;
     rep.emit("read", "Starting upload", 4.0, None);
 
-    let token = CancellationToken::new();
-    *state.cancel.lock().unwrap() = Some(token.clone());
+    let _awake = Awake::new();
     let file_name = Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let size = audio.len() as u64;
     let started = Instant::now();
     let work = providers::transcribe(&provider, &key, Bytes::from(audio), &file_name, &s, &rep);
     let raw = tokio::select! {
-        r = work => r,
+        biased;
         _ = token.cancelled() => Err("Cancelled.".into()),
+        r = work => r,
     };
-    *state.cancel.lock().unwrap() = None;
+    state.cancel.lock().unwrap().remove(&job);
     let raw = raw?;
 
     rep.emit("save", "Saving to history", 97.0, None);
@@ -294,8 +363,8 @@ async fn transcribe(
 }
 
 #[tauri::command]
-fn cancel(state: State<'_, AppState>) {
-    if let Some(t) = state.cancel.lock().unwrap().take() {
+fn cancel(state: State<'_, AppState>, job: String) {
+    if let Some(t) = state.cancel.lock().unwrap().remove(&job) {
         t.cancel();
     }
 }
@@ -446,6 +515,35 @@ fn render_export(app: AppHandle, id: String, format: String) -> Result<String, S
 fn save_export(app: AppHandle, id: String, format: String, dest: String) -> Result<(), String> {
     let (text, _) = formats::render(&load(&app, &id)?, &format)?;
     std::fs::write(&dest, text).map_err(|e| format!("Couldn't save: {e}"))
+}
+
+/// Save several transcripts into a folder, named after their recordings.
+/// Returns how many were saved; ones since deleted from History are passed over.
+#[tauri::command]
+async fn save_exports(app: AppHandle, ids: Vec<String>, format: String, suffix: String, folder: String) -> Result<usize, String> {
+    off_main(move || export_all(&store_dir(&app)?, &ids, &format, &suffix, Path::new(&folder))).await
+}
+
+fn export_all(transcripts: &Path, ids: &[String], format: &str, suffix: &str, folder: &Path) -> Result<usize, String> {
+    use std::io::Write;
+    let mut saved = 0;
+    for t in ids.iter().filter_map(|id| load_from(transcripts, id).ok()) {
+        let (text, ext) = formats::render(&t, format)?;
+        let stem = Path::new(&t.file_name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        // Never writes over a file: the next free name is used, like "Call (2).txt".
+        let mut n = 1;
+        let mut file = loop {
+            let again = if n > 1 { format!(" ({n})") } else { String::new() };
+            match std::fs::File::create_new(folder.join(format!("{stem}{suffix}{again}.{ext}"))) {
+                Ok(f) => break f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+                Err(e) => return Err(format!("Couldn't save in that folder: {e}")),
+            }
+        };
+        file.write_all(text.as_bytes()).map_err(|e| format!("Couldn't save: {e}"))?;
+        saved += 1;
+    }
+    Ok(saved)
 }
 
 // ----------------------------------------------------------------- recording
@@ -605,8 +703,9 @@ pub fn run() {
             save_key_file,
             import_env_key,
             delete_key,
+            unlock_keys,
             check_provider,
-            file_info,
+            audio_files,
             transcribe,
             cancel,
             history,
@@ -617,6 +716,7 @@ pub fn run() {
             undo_edit,
             render_export,
             save_export,
+            save_exports,
             microphones,
             mic_access,
             start_recording,
@@ -682,6 +782,52 @@ mod tests {
         assert!(formats::srt(&t).starts_with("1\n00:00:00,000 --> 00:00:00,900\nHello there."));
         assert!(formats::vtt(&t).contains("<v Speaker 2>Hi!"));
         assert_eq!(formats::plain_with_speakers(&t), "Speaker 1: Hello there.\n\nSpeaker 2: Hi!");
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn keeps_the_mac_awake_only_while_working() {
+        let running = |pid: u32| std::process::Command::new("/bin/kill").args(["-0", &pid.to_string()]).output().unwrap().status.success();
+        let awake = Awake::new();
+        let pid = awake.0.as_ref().unwrap().id();
+        assert!(running(pid));
+        drop(awake);
+        assert!(!running(pid));
+    }
+
+    #[test]
+    fn finds_recordings_in_files_and_folders() {
+        let dir = std::env::temp_dir().join(format!("saymoth-find-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("folder/deeper")).unwrap();
+        for f in ["one.MP3", "notes.txt", "folder/two.wav", "folder/._two.wav", "folder/list.pdf", "folder/deeper/three.wav"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let path = |f: &str| dir.join(f).to_string_lossy().to_string();
+        let found = find_audio(&[path("one.MP3"), path("notes.txt"), path("folder"), path("gone.wav")]);
+        assert_eq!(found.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["one.MP3", "two.wav"]);
+        assert_eq!(found.skipped, ["notes.txt", "gone.wav"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saving_several_never_writes_over_a_file() {
+        let dir = std::env::temp_dir().join(format!("saymoth-all-{}", std::process::id()));
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let t = sample();
+        for id in ["abc", "def"] {
+            write_whole(&dir.join(format!("{id}.json")), &t).unwrap();
+        }
+        let stem = Path::new(&t.file_name).file_stem().unwrap().to_string_lossy().to_string();
+        std::fs::write(out.join(format!("{stem}-speakers.txt")), "mine").unwrap();
+        let ids = ["abc", "fff", "def"].map(String::from);
+        assert_eq!(export_all(&dir, &ids, "speakers", "-speakers", &out), Ok(2));
+        let read = |f: String| std::fs::read_to_string(out.join(f)).unwrap();
+        assert_eq!(read(format!("{stem}-speakers.txt")), "mine");
+        assert_eq!(read(format!("{stem}-speakers (2).txt")), formats::plain_with_speakers(&t));
+        assert_eq!(read(format!("{stem}-speakers (3).txt")), formats::plain_with_speakers(&t));
+        assert!(export_all(&dir, &ids, "txt", "", &dir.join("nowhere")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

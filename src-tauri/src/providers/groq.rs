@@ -4,7 +4,7 @@
 
 use super::*;
 use serde_json::{json, Value};
-use super::audio::{find_ffmpeg, part_reporter, split};
+use super::audio::{find_ffmpeg, part_reporter, split, NO_FFMPEG};
 
 const API: &str = "https://api.groq.com/openai/v1";
 const NAME: &str = "Groq";
@@ -130,11 +130,11 @@ pub async fn transcribe(key: &str, audio: Bytes, file_name: &str, s: &Settings, 
     // in 30-minute parts, transcribe each, and shift their timestamps.
     let ffmpeg = find_ffmpeg().ok_or_else(|| {
         format!(
-            "This file is {:.0} MB and Groq accepts up to 25 MB. Install ffmpeg (brew install ffmpeg) so the app can compress it automatically, or use another provider.",
+            "This file is {:.0} MB and Groq accepts up to 25 MB. {NO_FFMPEG}",
             audio.len() as f64 / 1_048_576.0
         )
     })?;
-    rep.emit("upload", "Compressing audio for Groq", rep.upload_range.0, Some("Using ffmpeg".into()));
+    rep.emit("upload", "Compressing audio for Groq", rep.upload_range.0, Some("Making the file smaller to send".into()));
     let dir = std::env::temp_dir().join(format!("saymoth-groq-{}", std::process::id() as u128 * 1_000_000 + chrono::Utc::now().timestamp_subsec_micros() as u128));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let result = async {

@@ -683,7 +683,7 @@ function TranscriptCard({ t, time, playing, seek, playPart, toggle, hasAudio, ed
   );
 }
 
-const EXPORTS: { f: ExportFormat; label: string; desc: string; ext: string; suffix: string; icon: typeof FileText }[] = [
+export const EXPORTS: { f: ExportFormat; label: string; desc: string; ext: string; suffix: string; icon: typeof FileText }[] = [
   { f: "txt", label: "Plain text", desc: "Paragraphs only", ext: "txt", suffix: "transcript", icon: FileText },
   { f: "speakers", label: "With speakers", desc: "Speaker 1: …", ext: "txt", suffix: "speakers", icon: Users },
   { f: "timestamped", label: "Timestamped", desc: "[0:01:12 – 0:01:20]", ext: "txt", suffix: "timestamped", icon: FileText },

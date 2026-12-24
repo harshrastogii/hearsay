@@ -6,6 +6,7 @@ import type { HistoryItem, Mic, Progress, ProviderInfo, Recording, RecTick, Segm
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const keys: Record<string, boolean> = { deepgram: true, speechmatics: true, assemblyai: true, gladia: false, elevenlabs: false, groq: false, azure: false, google: false };
 const store: Record<string, Transcript> = {};
+const jobs: Record<string, object> = {};
 
 const common = (langs: [string, string][], def: string) => [
   { key: "language", label: "Language", help: "Spoken language.", kind: "select", group: "common", options: langs.map(([value, label]) => ({ value, label })), default: def },
@@ -198,11 +199,17 @@ async function run(emit: Emit, steps: [string, string, number, number][]) {
   }
 }
 
+// ?locked shows what happens when macOS wants the login password; add &deny for a no.
+const query = (name: string) => new URLSearchParams(window.location.search).has(name);
+let locked = query("locked");
+
 export async function handle(cmd: string, a: Record<string, any>): Promise<unknown> {
+  if (locked && ["save_key", "delete_key", "check_provider", "transcribe"].includes(cmd)) throw "keychain-locked";
   switch (cmd) {
     case "providers": return providers;
     case "key_status":
-      return Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, v ? { saved: true, source: k === "deepgram" ? "env" : "keychain", hint: "••••••••a91f" } : { saved: false, source: null, hint: null }]));
+      return Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, v ? { saved: true, source: k === "deepgram" ? "env" : "keychain", hint: locked ? null : "••••••••a91f" } : { saved: false, source: null, hint: null }]));
+    case "unlock_keys": await sleep(1500); if (query("deny")) throw "macOS didn't let Saymoth read your saved API key."; locked = false; return { saved: true, source: "keychain", hint: "••••••••a91f" };
     case "save_key": keys[a.provider] = true; await sleep(300); return { saved: true, source: "keychain", hint: "••••••••" + String(a.key).slice(-4) };
     case "save_key_file": keys[a.provider] = true; await sleep(300); return { saved: true, source: "keychain", hint: "Service account · saymoth" };
     case "import_env_key": keys[a.provider] = true; return { saved: true, source: "keychain", hint: "••••••••a91f" };
@@ -218,11 +225,18 @@ export async function handle(cmd: string, a: Record<string, any>): Promise<unkno
       emit({ stage: "done", label: "Model is working", pct: 100, detail: null });
       return { ok: true, full: a.full, heard: a.full ? "Testing. One, two, three. The quick brown fox jumps over the lazy dog." : null, expected: "", matchPct: a.full ? 100 : null, latencyMs: 3120, model: "Nova-3", message: "Transcribed the test clip correctly." };
     }
-    case "file_info": return { name: String(a.path).split("/").pop(), path: a.path, size: 18_400_000, ext: "m4a" };
+    case "audio_files": return { files: a.paths.map((path: string) => ({ name: path.split("/").pop(), path, size: 9_000_000 + path.length * 310_000, ext: path.split(".").pop() })), skipped: [] };
     case "transcribe": {
-      const emit = a.onProgress as Emit;
+      const token = {};
+      jobs[a.job] = token;
+      const emit = (p: Progress) => {
+        if (jobs[a.job] !== token) throw "Cancelled.";
+        a.onProgress(p);
+      };
       emit({ stage: "read", label: "Reading file", pct: 2, detail: null });
       await sleep(300);
+      if (a.path.includes("Broken")) throw "Deepgram error 400: the audio in this file can't be read.";
+      if (new URLSearchParams(window.location.search).get("key") === "bad") throw "Deepgram rejected the API key (401)."; // ?key=bad
       for (let i = 0; i <= 20; i++) {
         emit({ stage: "upload", label: "Uploading audio", pct: 5 + (50 * i) / 20, detail: `${((18.4 * i) / 20).toFixed(1)} of 18.4 MB` });
         await sleep(90);
@@ -238,7 +252,7 @@ export async function handle(cmd: string, a: Record<string, any>): Promise<unkno
       emit({ stage: "done", label: "Done", pct: 100, detail: null });
       return t;
     }
-    case "cancel": return;
+    case "cancel": delete jobs[a.job]; return;
     case "edit_line":
       await sleep(30);
       if (store[a.id].segments[a.line]?.text !== a.was) throw "This line has changed since you opened it. Try again.";
@@ -268,6 +282,7 @@ export async function handle(cmd: string, a: Record<string, any>): Promise<unkno
     case "delete_transcript": delete store[a.id]; return;
     case "render_export": return store[a.id]?.plain ?? "";
     case "save_export": await sleep(200); return;
+    case "save_exports": await sleep(300); return a.ids.length;
     case "microphones": return mics;
     case "mic_access": {
       await sleep(200);

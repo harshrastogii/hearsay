@@ -41,6 +41,14 @@ jobs:
           [ -n "$id" ] || { echo "::error::Couldn't find the release for $GITHUB_REF_NAME"; exit 1; }
           echo "Release id: $id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
+      # Its license asks for the source to be offered next to the program.
+      - name: Attach the source of the bundled ffmpeg
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FFMPEG_WORK: ${{ runner.temp }}/ffmpeg
+        run: |
+          bash scripts/build-ffmpeg.sh sources
+          gh release upload "$GITHUB_REF_NAME" "$FFMPEG_WORK"/*.tar.* --clobber
 
   build:
     needs: create-release
@@ -76,6 +84,25 @@ jobs:
         shell: bash
         run: '[ -n "${{ needs.create-release.outputs.id }}" ] || { echo "::error::No release id"; exit 1; }'
       - run: npm ci
+      # The small ffmpeg that goes inside the app. Only rebuilt when the script changes.
+      - uses: actions/cache@v4
+        id: ffmpeg
+        with:
+          path: src-tauri/binaries
+          key: ffmpeg-${{ matrix.name }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows' && steps.ffmpeg.outputs.cache-hit != 'true'
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: mingw-w64-x86_64-gcc make diffutils tar xz
+      - name: Build ffmpeg (Windows)
+        if: runner.os == 'Windows' && steps.ffmpeg.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash scripts/build-ffmpeg.sh
+      - name: Build ffmpeg
+        if: runner.os != 'Windows' && steps.ffmpeg.outputs.cache-hit != 'true'
+        run: bash scripts/build-ffmpeg.sh ${{ matrix.target }}
       # Update files are only made here, where the signing key is available,
       # so building from source never needs it.
       - name: Turn on signed update files
@@ -88,7 +115,7 @@ jobs:
         with:
           releaseId: ${{ needs.create-release.outputs.id }}
           updaterJsonPreferNsis: true
-          args: ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+          args: --config src-tauri/bundled.conf.json ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
       # Copies with fixed names, so install commands can always point at
       # releases/latest/download/<name> without knowing the version.
       - name: Upload fixed-name copies for the installers

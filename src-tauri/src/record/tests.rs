@@ -146,7 +146,7 @@ fn load(p: &Path) -> Vec<f32> {
 fn noise_goes_down_and_speech_stays() {
     let d = temp("noise");
     // The bundled clip, whatever its header says, read through ffmpeg if there.
-    let Some(ff) = crate::providers::audio::find_ffmpeg() else { return };
+    let Some(ff) = crate::providers::audio::system_ffmpeg() else { return };
     let src = d.join("src.wav");
     std::fs::write(&src, crate::TEST_CLIP).unwrap();
     for rate in [48_000u32, 44_100, 16_000] {
@@ -203,7 +203,7 @@ fn noise_goes_down_and_speech_stays() {
 #[test]
 fn evens_out_a_quiet_speaker() {
     let d = temp("even");
-    let Some(ff) = crate::providers::audio::find_ffmpeg() else { return };
+    let Some(ff) = crate::providers::audio::system_ffmpeg() else { return };
     std::fs::write(d.join("src.wav"), crate::TEST_CLIP).unwrap();
     // Loud, then the same words 18 dB quieter.
     let ok = std::process::Command::new(&ff).args(["-loglevel", "error", "-y", "-i"]).arg(d.join("src.wav"))
@@ -287,7 +287,7 @@ fn through_a_real_device() {
     let ticks = Arc::new(Mutex::new(vec![]));
     let t2 = ticks.clone();
     let s = start(&d, Some(mic.id), move |t| t2.lock().unwrap().push(t)).unwrap();
-    let ok = std::process::Command::new(crate::providers::audio::find_ffmpeg().unwrap())
+    let ok = std::process::Command::new(crate::providers::audio::system_ffmpeg().unwrap())
         .args(["-loglevel", "error", "-i"]).arg(d.join("src.bin"))
         .args(["-f", "audiotoolbox", "-audio_device_index", &std::env::var("SAYMOTH_LOOPBACK_OUT").unwrap(), "-"]).status().unwrap();
     assert!(ok.success());

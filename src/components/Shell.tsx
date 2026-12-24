@@ -3,6 +3,7 @@ import { AudioLines, CheckCircle2, ChevronDown, History, KeyRound, Mic, PanelLef
 import * as Popover from "@radix-ui/react-popover";
 import type { ReactNode } from "react";
 import { clock, cx } from "../lib/format";
+import { useQueue, useTotals } from "../lib/queue";
 import { useRecorder } from "../lib/recorder";
 import { providerStatus, useApp, type Page } from "../lib/state";
 import { keyStore, os, thisDevice } from "../lib/platform";
@@ -37,6 +38,8 @@ export function Logo({ collapsed }: { collapsed?: boolean }) {
 export function Sidebar() {
   const { page, go, sidebarCollapsed: collapsed, setSidebarCollapsed, available, keys, checks } = useApp();
   const rec = useRecorder();
+  const { items, run } = useQueue();
+  const totals = useTotals();
   const recording = rec.phase === "recording" || rec.phase === "paused";
   const ready = available.filter((p) => providerStatus(keys, checks, p.id).tone === "good").length;
   return (
@@ -81,6 +84,12 @@ export function Sidebar() {
               )}
               <n.icon className="relative size-[17px] shrink-0" strokeWidth={1.6} />
               {!collapsed && <span className="relative font-[450]">{n.label}</span>}
+              {n.id === "transcribe" && run?.active && (
+                <span className={cx("num flex items-center gap-1.5 text-[11.5px] text-ink-2", collapsed ? "absolute right-1.5 top-1.5" : "relative ml-auto")} title={`Transcribing: ${totals.done + totals.failed} of ${items.length} finished`}>
+                  <span className="rec-dot size-1.5 rounded-full bg-good-fill" />
+                  {!collapsed && `${totals.done + totals.failed}/${items.length}`}
+                </span>
+              )}
               {n.id === "record" && recording && (
                 <span className={cx("num flex items-center gap-1.5 text-[11.5px] text-ink-2", collapsed ? "absolute right-1.5 top-1.5" : "relative ml-auto")} title={rec.phase === "paused" ? "Paused" : "Recording"}>
                   <span className={cx("size-1.5 rounded-full", rec.phase === "paused" ? "bg-ink-4" : "rec-dot bg-[#e5484d]")} />

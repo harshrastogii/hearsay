@@ -149,6 +149,24 @@
   .pop[data-state="closed"] {
     animation: pop-out 110ms ease-in forwards;
   }
+  .notice[open] {
+    animation: notice-in 220ms var(--ease-out);
+  }
+  .notice::backdrop {
+    background: rgb(0 0 0 / 0.28);
+    animation: notice-dim 200ms ease;
+  }
+  @keyframes notice-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+  @keyframes notice-dim {
+    from {
+      opacity: 0;
+    }
+  }
   @keyframes pop-in {
     from {
       opacity: 0;
@@ -165,7 +183,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .rise,
-  .pop {
+  .pop,
+  .notice[open] {
     animation: fade 150ms ease both;
   }
   .sheen,

@@ -1,13 +1,12 @@
-You can now fix words and name the speakers in a transcript, and your changes show up in every export.
+You can now transcribe up to 3 files at once, and large files work without installing anything extra.
 
-- **Fix a word:** press Edit and click any word to correct it. Tab saves and moves to the next line, and Listen plays the line you're on.
-- **Name the speakers:** click "Speaker 1", type a name, and it changes everywhere. If one person was split into two speakers, give both the same name to join them.
-- **Undo:** take back your last changes with the Undo button, or Cmd+Z (Ctrl+Z on Windows and Linux).
-- **Still in time:** words you didn't touch keep their timing, so playback and subtitles stay in step with the recording.
-- **Your fixes are kept:** transcribing the same file again leaves your edited transcript in History.
-- **Also fixed:** the first word of a line could show at the end of the line before it.
+- **Several files at once:** drop up to 3 recordings, or choose them together. They're transcribed one after another while you use other pages. If one fails, the rest carry on.
+- **Save all:** put all the finished transcripts into one folder, in the format you choose.
+- **Nothing else to install:** Groq, Azure and Google need large files made smaller first. The tool for that, FFmpeg, now comes with Saymoth.
+- **Fewer password questions on a Mac:** macOS can ask for your login password before Saymoth opens your saved API keys. Saymoth now explains this first, and doesn't open your keys until they're needed. You should see the question about once per update. This first time, it may appear once for each service you use. Saymoth never sees your password.
+- **Also fixed:** on a Mac, removing a saved key could fail after an update.
 
-SRT subtitles don't show speaker names, but VTT subtitles and the text exports with speakers do. Editing has been tried on a Mac. On Windows and Linux it passes automatic tests but hasn't been tried on a real computer, so please [report any problems](https://github.com/harshrastogii/saymoth/issues).
+This version has been tried on a Mac. On Windows and Linux it passes automatic tests but hasn't been tried on a real computer, so please [report any problems](https://github.com/harshrastogii/saymoth/issues).
 
 ## Install
 
@@ -34,3 +33,5 @@ Or download a file below: `.dmg` for macOS (`aarch64` = Apple Silicon, `x64` = I
 Saymoth checks for updates by itself and offers to install them.
 
 Saymoth isn't signed by Apple or Microsoft yet. On macOS, if it says it can't check the app, open System Settings → Privacy & Security and click Open Anyway. On Windows, if SmartScreen appears, click More info → Run anyway.
+
+Saymoth includes an unmodified, audio-only build of [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later). Its source code is attached below.

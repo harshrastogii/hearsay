@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from "motion/react";
+import { KeychainNotice } from "./components/KeychainNotice";
 import { Sidebar, Toasts } from "./components/Shell";
 import { AppProvider, useApp } from "./lib/state";
+import { QueueProvider } from "./lib/queue";
 import { RecorderProvider } from "./lib/recorder";
 import { HistoryPage } from "./pages/History";
 import { ProvidersPage } from "./pages/Providers";
@@ -34,11 +36,14 @@ export default function App() {
   return (
     <AppProvider>
       <RecorderProvider>
-        <div className="flex h-full gap-2.5 p-2.5 pr-0">
-          <Sidebar />
-          <Pages />
-        </div>
-        <Toasts />
+        <QueueProvider>
+          <div className="flex h-full gap-2.5 p-2.5 pr-0">
+            <Sidebar />
+            <Pages />
+          </div>
+          <Toasts />
+          <KeychainNotice />
+        </QueueProvider>
       </RecorderProvider>
     </AppProvider>
   );
