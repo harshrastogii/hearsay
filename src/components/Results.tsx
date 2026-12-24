@@ -1,11 +1,13 @@
 import { AnimatePresence, motion } from "motion/react";
-import { Captions, Copy, Download, FileJson, FileText, Pause, Play, Search, Users, X } from "lucide-react";
+import { Captions, Copy, Download, FileJson, FileText, Pause, Pencil, Play, Search, Undo2, Users, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, audioSrc, pickSavePath } from "../lib/api";
-import { clock, cx, fmtInt, humanDuration, speakerColor } from "../lib/format";
+import { clock, cx, fmtInt, humanDuration, speakerColor, speakerLabel } from "../lib/format";
 import { useApp } from "../lib/state";
 import type { ExportFormat, Segment, Transcript, Word } from "../lib/types";
-import { AnimatedNumber, Badge, Button } from "./ui";
+import { LineEditor } from "./LineEditor";
+import { byPerson, SpeakerName } from "./SpeakerName";
+import { AnimatedNumber, Badge, Button, Kbd } from "./ui";
 
 // ---------------------------------------------------------------- helpers
 
@@ -36,8 +38,6 @@ function smoothPath(pts: [number, number][]) {
   }
   return d;
 }
-
-const spLabel = (sp: string | null) => (sp == null ? "Unlabelled" : `Speaker ${sp}`);
 
 interface SpeakerStat {
   sp: string;
@@ -236,8 +236,8 @@ function ActivityChart({ t, time, seek }: { t: Transcript; time: number; seek: (
               {hoverSeg ? (
                 <>
                   <div className="mt-1 flex items-center gap-1.5 font-medium">
-                    <span className="size-2 rounded-full" style={{ background: speakerColor(hoverSeg.speaker, order) }} />
-                    {spLabel(hoverSeg.speaker)}
+                    <span className="size-2 shrink-0 rounded-full" style={{ background: speakerColor(hoverSeg.speaker, order) }} />
+                    <span className="truncate">{speakerLabel(t, hoverSeg.speaker)}</span>
                   </div>
                   <div className="mt-0.5 line-clamp-2 text-ink-2">{hoverSeg.text}</div>
                 </>
@@ -259,7 +259,7 @@ function ActivityChart({ t, time, seek }: { t: Transcript; time: number; seek: (
   );
 }
 
-function TalkTime({ t }: { t: Transcript }) {
+function TalkTime({ t, onRename }: { t: Transcript; onRename: (sp: string, name: string) => void }) {
   const stats = speakerStats(t);
   const top = [...stats].sort((a, b) => b.share - a.share)[0];
   return (
@@ -267,11 +267,11 @@ function TalkTime({ t }: { t: Transcript }) {
       <div className="flex items-start justify-between">
         <div>
           <div className="text-[15px] font-medium">Talk time</div>
-          <div className="mt-1 text-[12.5px] text-ink-3">Share of speaking time per speaker</div>
+          <div className="mt-1 text-[12.5px] text-ink-3">{stats.length ? "Share of speaking time. Click a name to change it." : "Share of speaking time per speaker"}</div>
         </div>
         {top && (
-          <div className="text-right">
-            <div className="text-[12px] text-ink-3">{spLabel(top.sp)}</div>
+          <div className="shrink-0 pl-3 text-right">
+            <div className="max-w-[110px] truncate text-[12px] text-ink-3">{speakerLabel(t, top.sp)}</div>
             <div className="num mt-1 text-[26px] leading-none">
               <AnimatedNumber value={top.share * 100} format={(n) => `${Math.round(n)}%`} />
             </div>
@@ -306,13 +306,10 @@ function TalkTime({ t }: { t: Transcript }) {
               }),
             )}
           </div>
-          <div className="mt-3 grid gap-y-2.5" style={{ gridTemplateColumns: `repeat(${Math.min(stats.length, 4)}, minmax(0, 1fr))` }}>
+          <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(84px,1fr))] gap-y-2.5">
             {stats.map((s) => (
-              <div key={s.sp} className="text-[12px]">
-                <div className="flex items-center gap-1.5 text-ink-2">
-                  <span className="size-2 rounded-full" style={{ background: speakerColor(s.sp, t.speakers) }} />
-                  {spLabel(s.sp)}
-                </div>
+              <div key={s.sp} className="min-w-0 text-[12px]">
+                <SpeakerName t={t} sp={s.sp} onRename={onRename} className="pr-2 text-ink-2" />
                 <div className="num mt-0.5 text-[13px] text-ink">
                   {clock(s.secs)} <span className="text-ink-3">· {Math.round(s.share * 100)}%</span>
                 </div>
@@ -368,6 +365,15 @@ function wordsBySegment(segs: Segment[], words: Word[]) {
   const out: Word[][] = segs.map(() => []);
   let j = 0;
   for (let i = 0; i < segs.length; i++) {
+    // Lines usually follow one another word for word. Going by time alone puts
+    // a word said right at the change of line on the wrong side.
+    let [text, k] = [segs[i].text, j];
+    while (text && k < words.length && text.startsWith(words[k].text)) text = text.slice(words[k++].text.length).trimStart();
+    if (!text && k > j) {
+      out[i] = words.slice(j, k);
+      j = k;
+      continue;
+    }
     while (j < words.length && words[j].start < segs[i].start - 0.05) j++;
     while (j < words.length && words[j].start <= segs[i].end + 0.05) out[i].push(words[j++]);
   }
@@ -392,7 +398,16 @@ function Highlight({ text, q }: { text: string; q: string }) {
   );
 }
 
-function TranscriptCard({ t, time, playing, seek, toggle, hasAudio }: { t: Transcript; time: number; playing: boolean; seek: (s: number) => void; toggle: () => void; hasAudio: boolean }) {
+interface Edits {
+  /** Resolves to false if it couldn't be saved. */
+  line: (i: number, text: string) => Promise<boolean>;
+  rename: (sp: string, name: string) => void;
+  undo: () => Promise<boolean>;
+  /** How many changes can be taken back. */
+  undos: number;
+}
+
+function TranscriptCard({ t, time, playing, seek, playPart, toggle, hasAudio, edits }: { t: Transcript; time: number; playing: boolean; seek: (s: number) => void; playPart: (from: number, to: number) => void; toggle: () => void; hasAudio: boolean; edits: Edits }) {
   const { toast } = useApp();
   const [tab, setTab] = useState<Tab>("speakers");
   const [q, setQ] = useState("");
@@ -402,9 +417,66 @@ function TranscriptCard({ t, time, playing, seek, toggle, hasAudio }: { t: Trans
   const matches = q ? t.segments.filter((s) => s.text.toLowerCase().includes(q.toLowerCase())).length : 0;
 
   useEffect(() => {
-    if (!playing || active < 0) return;
-    listRef.current?.querySelector(`[data-seg="${active}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (!playing || active < 0 || open) return;
+    // Scroll the list only, not the page.
+    const list = listRef.current;
+    const row = list?.querySelector(`[data-seg="${active}"]`);
+    if (!list || !row) return;
+    const [l, r] = [list.getBoundingClientRect(), row.getBoundingClientRect()];
+    if (r.top < l.top) list.scrollBy({ top: r.top - l.top - 8, behavior: "smooth" });
+    else if (r.bottom > l.bottom) list.scrollBy({ top: r.bottom - l.bottom + 8, behavior: "smooth" });
   }, [active, playing]);
+
+  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<{ i: number; select: [number, number] | null } | null>(null);
+  const [saved, setSaved] = useState<{ i: number } | null>(null);
+  const commit = useRef<(() => void) | null>(null);
+  /** The save under way: which line it removed, if it removed one. */
+  const saving = useRef<Promise<number | null>>(Promise.resolve(null));
+
+  async function openLine(i: number, select: [number, number] | null) {
+    commit.current?.();
+    const gone = await saving.current;
+    saving.current = Promise.resolve(null);
+    const at = gone != null && gone < i ? i - 1 : i;
+    setOpen({ i: at, select });
+    listRef.current?.querySelector(`[data-seg="${at}"]`)?.scrollIntoView({ block: "nearest" });
+  }
+  function closeLine(i: number, text: string | null, next: number) {
+    setOpen(null);
+    const now = text?.split(/\s+/).filter(Boolean).join(" ");
+    if (now != null && now !== t.segments[i].text) {
+      saving.current = edits.line(i, now).then((ok) => {
+        if (ok && now) setSaved({ i });
+        return ok && !now ? i : null;
+      });
+    }
+    // Text that was just removed leaves the next line at the same place.
+    if (next && t.segments[i + next]) void openLine(i + next, [0, 0]);
+  }
+  async function undo() {
+    commit.current?.();
+    await saving.current;
+    setSaved(null);
+    await edits.undo();
+  }
+  const stop = () => {
+    commit.current?.();
+    setEditing(false);
+  };
+
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input,textarea,[role=dialog]")) return;
+      if (e.key === "Escape") setEditing(false);
+      else if (e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey && edits.undos) void undo();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "speakers", label: "By speaker" },
@@ -414,21 +486,21 @@ function TranscriptCard({ t, time, playing, seek, toggle, hasAudio }: { t: Trans
 
   return (
     <div className="card rise flex min-h-[520px] flex-col overflow-hidden" style={{ animationDelay: "260ms" }}>
-      <div className="flex items-center gap-3 border-b border-line p-3 pl-4">
-        <div className="relative flex rounded-[11px] bg-black/[0.04] p-[3px]">
+      <div className="flex items-center gap-3 border-b border-line p-3 pl-4 max-[1260px]:flex-wrap max-[1260px]:gap-2">
+        <div className="relative flex whitespace-nowrap rounded-[11px] bg-black/[0.04] p-[3px]">
           {tabs.map((x) => (
-            <button key={x.id} onClick={() => setTab(x.id)} className={cx("relative h-7 rounded-[8px] px-3 text-[12.5px] transition-colors", tab === x.id ? "text-ink" : "text-ink-2 hover:text-ink")}>
+            <button key={x.id} onClick={() => { stop(); setTab(x.id); }} className={cx("relative h-7 rounded-[8px] px-3 text-[12.5px] transition-colors", tab === x.id ? "text-ink" : "text-ink-2 hover:text-ink")}>
               {tab === x.id && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-[8px] bg-white shadow-[0_1px_2px_rgb(0_0_0/0.08),0_0_0_1px_rgb(0_0_0/0.04)]" transition={{ type: "spring", duration: 0.3, bounce: 0.1 }} />}
               <span className="relative">{x.label}</span>
             </button>
           ))}
         </div>
-        <div className="flex h-8 flex-1 items-center gap-2 rounded-[10px] bg-black/[0.035] px-2.5">
+        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[10px] bg-black/[0.035] px-2.5 max-[1260px]:order-last max-[1260px]:basis-full">
           <Search className="size-3.5 text-ink-3" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the transcript" className="h-full min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-ink-3" />
           {q && (
             <>
-              <span className="num text-[11.5px] text-ink-3">{matches} found</span>
+              <span className="num shrink-0 text-[11.5px] text-ink-3">{matches} found</span>
               <button aria-label="Clear search" onClick={() => setQ("")} className="text-ink-3 hover:text-ink">
                 <X className="size-3.5" />
               </button>
@@ -437,6 +509,7 @@ function TranscriptCard({ t, time, playing, seek, toggle, hasAudio }: { t: Trans
         </div>
         <Button
           size="sm"
+          className="max-[1260px]:ml-auto"
           icon={<Copy className="size-3.5" />}
           onClick={async () => {
             const fmt: ExportFormat = tab === "plain" ? "txt" : tab === "timestamps" ? "timestamped" : "speakers";
@@ -446,7 +519,26 @@ function TranscriptCard({ t, time, playing, seek, toggle, hasAudio }: { t: Trans
         >
           Copy
         </Button>
+        {editing ? (
+          <Button size="sm" variant="primary" onClick={stop}>Done</Button>
+        ) : (
+          <Button size="sm" icon={<Pencil className="size-3.5" />} onClick={() => { setTab("speakers"); setEditing(true); }}>Edit</Button>
+        )}
       </div>
+
+      <AnimatePresence initial={false}>
+        {editing && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 44, opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }} className="shrink-0 overflow-hidden">
+            <div className="flex h-11 items-center gap-1.5 whitespace-nowrap border-b border-line bg-warn-bg/50 px-4 text-[12.5px] text-ink-2">
+              <span className="min-w-0 truncate">Click a word to fix it, or a name to change it.</span>
+              <span className="ml-3 flex items-center gap-1.5 text-[12px] text-ink-3 max-[1260px]:hidden">
+                <Kbd>Enter</Kbd> saves <Kbd>Tab</Kbd> next line <Kbd>Esc</Kbd> cancels
+              </span>
+              <Button size="sm" variant="ghost" className="-mr-2 ml-auto" disabled={!edits.undos} onClick={undo} icon={<Undo2 className="size-3.5" />}>Undo</Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* player */}
       <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
@@ -498,7 +590,7 @@ function TranscriptCard({ t, time, playing, seek, toggle, hasAudio }: { t: Trans
                     <span className="shrink-0 text-ink-3">
                       [{clock(s.start, true)} – {clock(s.end, true)}]
                     </span>
-                    {s.speaker && <span className="shrink-0 text-ink-2">{spLabel(s.speaker)}</span>}
+                    {s.speaker && <span className="max-w-[140px] shrink-0 truncate text-ink-2">{speakerLabel(t, s.speaker)}</span>}
                     <span className="font-sans text-ink">
                       <Highlight text={s.text} q={q} />
                     </span>
@@ -515,33 +607,70 @@ function TranscriptCard({ t, time, playing, seek, toggle, hasAudio }: { t: Trans
                     <div
                       key={i}
                       data-seg={i}
+                      onMouseDown={(e) => {
+                        const el = e.target as HTMLElement;
+                        if (!editing || e.button !== 0 || el.closest("[data-name],textarea,button")) return;
+                        e.preventDefault(); // the open line is finished by openLine, not by losing focus
+                        const word = el.closest<HTMLElement>("[data-k]");
+                        const k = word ? Number(word.dataset.k) : -1;
+                        const found = q ? s.text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+                        let select: [number, number] | null = found >= 0 ? [found, found + q.length] : null;
+                        if (k >= 0 && ws.map((w) => w.text).join(" ") === s.text) {
+                          const from = ws.slice(0, k).reduce((n, w) => n + w.text.length + 1, 0);
+                          select = [from, from + ws[k].text.length];
+                        }
+                        if (!playing) seek(word ? Number(word.dataset.t) : s.start);
+                        void openLine(i, select);
+                      }}
                       onClick={(e) => {
+                        if (editing) return;
                         if (window.getSelection()?.toString()) return;
                         const target = (e.target as HTMLElement).closest("[data-t]") as HTMLElement | null;
                         seek(target ? Number(target.dataset.t) : s.start);
                       }}
-                      className={cx("group grid grid-cols-[124px_1fr] gap-4 rounded-[10px] px-2 py-2 transition-colors duration-200", i === active ? "bg-good-bg/70" : "hover:bg-hover")}
+                      className={cx("group relative grid grid-cols-[124px_1fr] gap-4 rounded-[10px] px-2 py-2 transition-colors duration-200", open?.i === i ? "bg-hover" : i === active ? "bg-good-bg/70" : "hover:bg-hover", editing && "cursor-text")}
                     >
-                      <div className={cx("pt-0.5", sameAsPrev && "opacity-0 group-hover:opacity-100")}>
-                        {s.speaker != null && (
-                          <div className="flex items-center gap-1.5 text-[12.5px] font-medium">
-                            <span className="size-2 rounded-full" style={{ background: speakerColor(s.speaker, t.speakers) }} />
-                            {spLabel(s.speaker)}
-                          </div>
+                      {saved?.i === i && <span className="saved pointer-events-none absolute inset-0 rounded-[10px] bg-good-bg" onAnimationEnd={() => setSaved(null)} />}
+                      <div className={cx("relative min-w-0 cursor-default pt-0.5", sameAsPrev && open?.i !== i && "opacity-0 focus-within:opacity-100 group-hover:opacity-100")}>
+                        {s.speaker != null && <SpeakerName t={t} sp={s.speaker} onRename={edits.rename} className="text-[12.5px] font-medium" />}
+                        {open?.i === i && hasAudio ? (
+                          <button onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); playPart(s.start - 0.2, s.end + 0.2); }} className="press -ml-1 mt-0.5 flex items-center gap-1 rounded-[6px] px-1 text-[11.5px] text-ink-2 hover:bg-black/[0.05]">
+                            <Play className="size-2.5" fill="currentColor" /> Listen
+                          </button>
+                        ) : (
+                          <div className="num mt-0.5 text-[11.5px] text-ink-3">{clock(s.start)}</div>
                         )}
-                        <div className="num mt-0.5 text-[11.5px] text-ink-3">{clock(s.start)}</div>
                       </div>
-                      <p className="text-[14px] leading-[1.65]">
+                      {open?.i === i ? (
+                        <div className="relative min-w-0">
+                          <LineEditor key={i} text={s.text} select={open.select} commit={commit} onDone={(text, next) => closeLine(i, text, next)} />
+                        </div>
+                      ) : (
+                      <p className="relative text-[14px] leading-[1.65]">
                         {q || !ws.length ? (
                           <Highlight text={s.text} q={q} />
                         ) : (
-                          ws.map((w, k) => (
-                            <span key={k} data-t={w.start} title={(w.confidence ?? 1) < 0.6 ? `Low confidence (${Math.round((w.confidence ?? 0) * 100)}%)` : undefined} className={cx((w.confidence ?? 1) < 0.6 && "underline decoration-[#E8B04B] decoration-dotted decoration-2 underline-offset-[3px]", time >= w.start && time < w.end && "rounded-[3px] bg-good-fill/50")}>
-                              {w.text}{" "}
-                            </span>
-                          ))
+                          ws.map((w, k) => {
+                            const low = (w.confidence ?? 1) < 0.6;
+                            return (
+                              <span
+                                key={k}
+                                data-k={k}
+                                data-t={w.start}
+                                title={!editing && low ? `Low confidence (${Math.round((w.confidence ?? 0) * 100)}%)` : undefined}
+                                className={cx(
+                                  low && "underline decoration-[#E8B04B] decoration-dotted decoration-2 underline-offset-[3px]",
+                                  time >= w.start && time < w.end && "rounded-[3px] bg-good-fill/50",
+                                  editing && "rounded-[3px] hover:bg-black/[0.07]",
+                                )}
+                              >
+                                {w.text}{" "}
+                              </span>
+                            );
+                          })
                         )}
                       </p>
+                      )}
                     </div>
                   );
                 })}
@@ -591,7 +720,7 @@ function ExportCard({ t }: { t: Transcript }) {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] font-[450]">{e.label}</span>
-              <span className="block truncate text-[11.5px] text-ink-3">{e.desc}</span>
+              <span className="block truncate text-[11.5px] text-ink-3">{e.f === "speakers" && t.speakers.length ? `${speakerLabel(t, t.speakers[0])}: …` : e.desc}</span>
             </span>
             <Download className="size-3.5 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
           </button>
@@ -604,18 +733,48 @@ function ExportCard({ t }: { t: Transcript }) {
 // ------------------------------------------------------------------- root
 
 export function Results({ t }: { t: Transcript }) {
+  const { setTranscript, toast } = useApp();
+  const shown = useMemo(() => byPerson(t), [t]);
+  const [undos, setUndos] = useState(0);
   const audio = useRef<HTMLAudioElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [hasAudio, setHasAudio] = useState(false);
+  const stopAt = useRef<number | null>(null);
 
   useEffect(() => {
     setTime(0);
     setPlaying(false);
     setHasAudio(false);
+    setUndos(0);
     audioSrc(t.filePath).then(setSrc);
   }, [t.filePath, t.id]);
+
+  /** Save a change made by hand, then catch up everything that shows it. */
+  async function change(make: () => Promise<Transcript>, by: 1 | -1) {
+    try {
+      const fresh = await make();
+      setTranscript((cur) => (cur?.id === fresh.id ? { ...fresh, cached: cur.cached } : cur));
+      setUndos((n) => Math.min(30, Math.max(0, n + by)));
+      return true;
+    } catch (e) {
+      toast(String(e), "bad");
+      return false;
+    }
+  }
+  const edits: Edits = {
+    undos,
+    line: (i, text) => change(() => api.editLine(t.id, i, t.segments[i].text, text), 1),
+    undo: () => change(() => api.undoEdit(t.id), -1),
+    rename: async (sp, name) => {
+      const was = speakerLabel(t, sp);
+      const now = name || `Speaker ${sp}`;
+      const joins = shown.speakers.some((x) => x !== sp && speakerLabel(t, x) === now);
+      const same = t.speakers.filter((x) => speakerLabel(t, x) === was);
+      if (await change(() => api.nameSpeaker(t.id, same, name), 1)) toast(joins ? `${was} and ${now} now count as one person` : `${was} is now ${now}`, "good");
+    },
+  };
 
   // smooth playhead while playing
   useEffect(() => {
@@ -623,19 +782,37 @@ export function Results({ t }: { t: Transcript }) {
     let raf = 0;
     const loop = () => {
       if (audio.current) setTime(audio.current.currentTime);
+      stopIfDone();
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, [playing]);
 
+  const stopIfDone = () => {
+    const a = audio.current;
+    if (a && stopAt.current != null && a.currentTime >= stopAt.current) {
+      stopAt.current = null;
+      a.pause();
+    }
+  };
+  /** Play one stretch of the recording, then stop. */
+  const playPart = (from: number, to: number) => {
+    const a = audio.current;
+    if (!a || !hasAudio) return;
+    a.currentTime = Math.max(0, from);
+    stopAt.current = to;
+    void a.play().catch(() => {});
+  };
   const seek = (s: number) => {
+    stopAt.current = null;
     setTime(s);
     if (audio.current && hasAudio) audio.current.currentTime = s;
   };
   const toggle = () => {
     const a = audio.current;
     if (!a || !hasAudio) return;
+    stopAt.current = null;
     if (a.paused) a.play();
     else a.pause();
   };
@@ -664,19 +841,20 @@ export function Results({ t }: { t: Transcript }) {
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
+          onTimeUpdate={stopIfDone}
           className="hidden"
         />
       )}
-      <Kpis t={t} />
+      <Kpis t={shown} />
       <div className="grid grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] gap-3">
-        <ActivityChart t={t} time={time} seek={seek} />
-        <TalkTime t={t} />
+        <ActivityChart t={shown} time={time} seek={seek} />
+        <TalkTime t={shown} onRename={edits.rename} />
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_260px] gap-3">
-        <TranscriptCard t={t} time={time} playing={playing} seek={seek} toggle={toggle} hasAudio={hasAudio} />
+        <TranscriptCard key={t.id} edits={edits} playPart={playPart} t={shown} time={time} playing={playing} seek={seek} toggle={toggle} hasAudio={hasAudio} />
         <div className="flex flex-col gap-3">
-          <Gauge t={t} />
-          <ExportCard t={t} />
+          <Gauge t={shown} />
+          <ExportCard t={shown} />
         </div>
       </div>
     </div>

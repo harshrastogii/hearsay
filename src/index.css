@@ -121,6 +121,16 @@
     }
   }
 
+  /* a line that was just fixed */
+  .saved {
+    animation: saved 900ms ease-out both;
+  }
+  @keyframes saved {
+    to {
+      opacity: 0;
+    }
+  }
+
   /* recording light */
   .rec-dot {
     animation: rec-dot 1.6s ease-in-out infinite;

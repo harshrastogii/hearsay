@@ -42,6 +42,9 @@ export const SPEAKER_COLORS = ["#F2C14E", "#8FD694", "#7CCFD3", "#8FB0EA", "#C59
 export const speakerColor = (sp: string | null, order: string[]) =>
   sp == null ? "#C4C4C3" : SPEAKER_COLORS[Math.max(0, order.indexOf(sp)) % SPEAKER_COLORS.length];
 
+/** The name someone gave a speaker, or "Speaker 1". */
+export const speakerLabel = (t: { names: Record<string, string> }, sp: string | null) => (sp == null ? "Unlabelled" : (t.names[sp] ?? `Speaker ${sp}`));
+
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }

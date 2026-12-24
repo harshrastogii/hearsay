@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { api, inTauri } from "./api";
 import type { CheckResult, KeyStatus, ProviderInfo, Settings, Transcript } from "./types";
 
@@ -53,7 +53,7 @@ interface Ctx {
   savePreset: (p: Preset) => void;
   deletePreset: (name: string) => void;
   transcript: Transcript | null;
-  setTranscript: (t: Transcript | null) => void;
+  setTranscript: Dispatch<SetStateAction<Transcript | null>>;
   /** Open the Transcribe page with this file ready to go. */
   transcribeFile: (path: string) => void;
   /** The file handed over. Taking it clears it; peeking leaves it. */

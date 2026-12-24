@@ -42,6 +42,10 @@ export const api = {
     });
   },
   cancel: () => call<void>("cancel"),
+  /** Change what a line says. `was` is the line as it was on screen. */
+  editLine: (id: string, line: number, was: string, text: string) => call<Transcript>("edit_line", { id, line, was, text }),
+  nameSpeaker: (id: string, speakers: string[], name: string) => call<Transcript>("name_speaker", { id, speakers, name }),
+  undoEdit: (id: string) => call<Transcript>("undo_edit", { id }),
   history: () => call<HistoryItem[]>("history"),
   loadTranscript: (id: string) => call<Transcript>("load_transcript", { id }),
   deleteTranscript: (id: string) => call<void>("delete_transcript", { id }),

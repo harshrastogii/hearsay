@@ -102,7 +102,33 @@ const LINES: [string, string][] = [
   ["1", "Perfect. Action items then: permit copy to everyone, volunteer roster by Wednesday, and a reminder email on Friday."],
 ];
 
-export const demoTranscript = () => mockTranscript("/Users/you/Recordings/Creek planning call.m4a", "deepgram");
+export function demoTranscript() {
+  const t = mockTranscript("/Users/you/Recordings/Creek planning call.m4a", "deepgram");
+  return (store[t.id] = t);
+}
+
+// ------------------------------------------------------- fixing by hand
+
+const undo: { t: Transcript }[] = [];
+
+/** Close to the real thing, except a fix to a line restarts its timings. */
+function mockEdit(id: string, change: (t: Transcript) => Transcript): Transcript {
+  undo.push({ t: store[id] });
+  return (store[id] = { ...change(store[id]), edited: true });
+}
+
+function mockLine(t: Transcript, line: number, text: string): Transcript {
+  const s = t.segments[line];
+  const now = text.split(/\s+/).filter(Boolean);
+  const step = (s.end - s.start) / Math.max(1, now.length);
+  const words = [
+    ...t.words.filter((w) => w.start < s.start - 0.01),
+    ...now.map<Word>((w, i) => ({ text: w, start: s.start + i * step, end: s.start + (i + 1) * step, confidence: null, speaker: s.speaker })),
+    ...t.words.filter((w) => w.start >= s.end),
+  ];
+  const segments = t.segments.map((x, i) => (i === line ? { ...x, text: now.join(" ") } : x)).filter((x) => x.text);
+  return { ...t, words, segments, plain: segments.map((x) => x.text).join("\n\n") };
+}
 
 function mockTranscript(path: string, provider: string): Transcript {
   const words: Word[] = [];
@@ -125,7 +151,7 @@ function mockTranscript(path: string, provider: string): Transcript {
     provider, providerName: p.name, model: provider === "deepgram" ? "Nova-3" : provider === "speechmatics" ? "Enhanced" : "STT 3.7",
     fileName: name, filePath: path, fileSize: 18_400_000, createdAt: new Date().toISOString(),
     duration: t + 1, language: "en-AU", confidence: 0.947, speakers: ["1", "2", "3"], segments, words,
-    plain: LINES.map((l) => l[1]).join("\n\n"), elapsed: 3.4, cached: false, settings: {},
+    plain: LINES.map((l) => l[1]).join("\n\n"), elapsed: 3.4, cached: false, settings: {}, names: {}, edited: false,
   };
 }
 
@@ -213,6 +239,19 @@ export async function handle(cmd: string, a: Record<string, any>): Promise<unkno
       return t;
     }
     case "cancel": return;
+    case "edit_line":
+      await sleep(30);
+      if (store[a.id].segments[a.line]?.text !== a.was) throw "This line has changed since you opened it. Try again.";
+      if (!a.text.trim() && store[a.id].segments.length === 1) throw "This is the only line, so it can't be left empty.";
+      return mockEdit(a.id, (t) => mockLine(t, a.line, a.text));
+    case "name_speaker":
+      await sleep(30);
+      return mockEdit(a.id, (t) => ({ ...t, names: Object.fromEntries([...Object.entries(t.names).filter(([k]) => !a.speakers.includes(k)), ...(a.name ? a.speakers.map((s: string) => [s, a.name]) : [])]) }));
+    case "undo_edit": {
+      const last = undo.pop();
+      if (!last) throw "There's nothing left to undo.";
+      return (store[a.id] = last.t);
+    }
     case "history": {
       if (Object.keys(store).length === 0) {
         for (const [i, prov] of ["deepgram", "speechmatics", "assemblyai", "deepgram"].entries()) {

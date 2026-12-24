@@ -1,11 +1,13 @@
-You can now record audio in Saymoth, clean up background noise and send it straight to a transcript.
+You can now fix words and name the speakers in a transcript, and your changes show up in every export.
 
-- **Record page:** pick a microphone, pause and resume, and keep recording while you use other pages. The sound is saved to your computer as you speak, so a crash loses about a second.
-- **Noise reduction:** Low, Medium or High, plus an option to even out quiet and loud speakers. It runs on your computer and makes a separate copy, so you can compare it with the original as it plays.
-- **Transcripts use the original by default,** because cleaning can remove parts of words. You can choose the cleaned version instead.
-- Saymoth asks for your microphone the first time you record. On a Mac it may ask again after an update, because the app isn't signed by Apple yet.
-- Recording has been tried on a Mac. On Windows and Linux it passes automatic tests but hasn't been tried on a real computer, so please [report any problems](https://github.com/harshrastogii/saymoth/issues).
-- It records your microphone only, not the sound your computer is playing.
+- **Fix a word:** press Edit and click any word to correct it. Tab saves and moves to the next line, and Listen plays the line you're on.
+- **Name the speakers:** click "Speaker 1", type a name, and it changes everywhere. If one person was split into two speakers, give both the same name to join them.
+- **Undo:** take back your last changes with the Undo button, or Cmd+Z (Ctrl+Z on Windows and Linux).
+- **Still in time:** words you didn't touch keep their timing, so playback and subtitles stay in step with the recording.
+- **Your fixes are kept:** transcribing the same file again leaves your edited transcript in History.
+- **Also fixed:** the first word of a line could show at the end of the line before it.
+
+SRT subtitles don't show speaker names, but VTT subtitles and the text exports with speakers do. Editing has been tried on a Mac. On Windows and Linux it passes automatic tests but hasn't been tried on a real computer, so please [report any problems](https://github.com/harshrastogii/saymoth/issues).
 
 ## Install
 

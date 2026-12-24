@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub type Settings = HashMap<String, Value>;
 
@@ -50,6 +50,12 @@ pub struct Transcript {
     #[serde(default)]
     pub cached: bool,
     pub settings: Settings,
+    /// Names people gave the speakers: "1" → "Priya".
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
+    /// Someone has fixed this by hand, so it mustn't be written over.
+    #[serde(default)]
+    pub edited: bool,
 }
 
 /// What a provider adapter returns before the app adds file/cache metadata.

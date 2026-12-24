@@ -1,3 +1,4 @@
+mod edit;
 mod formats;
 mod keys;
 mod migrate;
@@ -26,6 +27,9 @@ const TEST_PHRASE: &str = "Testing one, two, three. The quick brown fox jumps ov
 struct AppState {
     cancel: Mutex<Option<CancellationToken>>,
     recording: Mutex<Option<record::Session>>,
+    /// Held while a transcript is being changed, so fast clicks can't overwrite
+    /// each other. Keeps what to go back to, oldest first.
+    editing: Mutex<Vec<edit::Before>>,
     /// Goes up to call off a noise reduction that's still running.
     cleaning: Arc<AtomicU64>,
 }
@@ -276,8 +280,15 @@ async fn transcribe(
         elapsed: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
         cached: false,
         settings: s,
+        names: Default::default(),
+        edited: false,
     };
-    std::fs::write(&file, serde_json::to_string(&t).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    {
+        let mut undo = state.editing.lock().unwrap();
+        undo.retain(|b| b.id != id);
+        keep_edited(&dir, &id)?;
+        write_whole(&file, &t)?;
+    }
     rep.emit("done", "Done", 100.0, None);
     Ok(t)
 }
@@ -301,7 +312,7 @@ fn history(app: AppHandle) -> Result<Vec<HistoryItem>, String> {
         .map(|t| HistoryItem {
             preview: t.plain.chars().take(160).collect(),
             words: t.words.len(),
-            speakers: t.speakers.len(),
+            speakers: t.speakers.iter().map(|s| edit::label(&t.names, s)).collect::<std::collections::HashSet<_>>().len(),
             id: t.id,
             provider: t.provider,
             provider_name: t.provider_name,
@@ -318,7 +329,18 @@ fn history(app: AppHandle) -> Result<Vec<HistoryItem>, String> {
 }
 
 fn load(app: &AppHandle, id: &str) -> Result<Transcript, String> {
-    let file = store_dir(app)?.join(format!("{}.json", safe_id(id)?));
+    load_from(&store_dir(app)?, id)
+}
+
+/// Write to a spare file first, so a crash can't leave half a transcript.
+fn write_whole(file: &Path, value: &impl serde::Serialize) -> Result<(), String> {
+    let spare = file.with_extension("part");
+    std::fs::write(&spare, serde_json::to_vec(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&spare, file).map_err(|e| e.to_string())
+}
+
+fn load_from(dir: &Path, id: &str) -> Result<Transcript, String> {
+    let file = dir.join(format!("{}.json", safe_id(id)?));
     let txt = std::fs::read_to_string(file).map_err(|_| "That transcript is no longer in history.".to_string())?;
     serde_json::from_str(&txt).map_err(|e| e.to_string())
 }
@@ -337,6 +359,82 @@ fn load_transcript(app: AppHandle, id: String) -> Result<Transcript, String> {
 fn delete_transcript(app: AppHandle, id: String) -> Result<(), String> {
     let file = store_dir(&app)?.join(format!("{}.json", safe_id(&id)?));
     std::fs::remove_file(file).map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------ fixing by hand
+
+/// How many changes can be undone.
+const UNDO: usize = 30;
+
+/// Change what a line says. `was` is the line as the person saw it.
+#[tauri::command]
+async fn edit_line(app: AppHandle, id: String, line: usize, was: String, text: String) -> Result<Transcript, String> {
+    off_main(move || {
+        let state = app.state::<AppState>();
+        let mut undo = state.editing.lock().unwrap();
+        rewrite(&store_dir(&app)?, &mut undo, &id, |t| {
+            let new = edit::tidy(t, line, &was, &text)?;
+            edit::line(t, line, &new);
+            Ok(())
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn name_speaker(app: AppHandle, id: String, speakers: Vec<String>, name: String) -> Result<Transcript, String> {
+    off_main(move || {
+        let state = app.state::<AppState>();
+        let mut undo = state.editing.lock().unwrap();
+        rewrite(&store_dir(&app)?, &mut undo, &id, |t| {
+            edit::name(t, &speakers, &name);
+            Ok(())
+        })
+    })
+    .await
+}
+
+/// Take back the last change made by `edit_line` or `name_speaker`.
+#[tauri::command]
+async fn undo_edit(app: AppHandle, id: String) -> Result<Transcript, String> {
+    off_main(move || {
+        let state = app.state::<AppState>();
+        let mut undo = state.editing.lock().unwrap();
+        take_back(&store_dir(&app)?, &mut undo, &id)
+    })
+    .await
+}
+
+fn rewrite(dir: &Path, undo: &mut Vec<edit::Before>, id: &str, change: impl FnOnce(&mut Transcript) -> Result<(), String>) -> Result<Transcript, String> {
+    let mut t = load_from(dir, id)?;
+    let before = edit::Before::new(&t);
+    change(&mut t)?;
+    t.edited = true;
+    write_whole(&dir.join(format!("{}.json", safe_id(id)?)), &t)?;
+    undo.push(before);
+    if undo.len() > UNDO {
+        undo.remove(0);
+    }
+    Ok(t)
+}
+
+fn take_back(dir: &Path, undo: &mut Vec<edit::Before>, id: &str) -> Result<Transcript, String> {
+    let mut t = load_from(dir, id)?;
+    let at = undo.iter().rposition(|b| b.id == id).ok_or("There's nothing left to undo.")?;
+    undo.remove(at).put_back(&mut t);
+    write_whole(&dir.join(format!("{}.json", safe_id(id)?)), &t)?;
+    Ok(t)
+}
+
+/// Before a fresh transcript takes an edited one's place, keep the edited one
+/// in History under an id of its own.
+fn keep_edited(dir: &Path, id: &str) -> Result<(), String> {
+    let Ok(mut t) = load_from(dir, id) else { return Ok(()) };
+    if !t.edited {
+        return Ok(());
+    }
+    t.id = hex::encode(Sha256::digest(format!("{id} {}", t.created_at)))[..32].to_string();
+    write_whole(&dir.join(format!("{}.json", t.id)), &t)
 }
 
 #[tauri::command]
@@ -514,6 +612,9 @@ pub fn run() {
             history,
             load_transcript,
             delete_transcript,
+            edit_line,
+            name_speaker,
+            undo_edit,
             render_export,
             save_export,
             microphones,
@@ -568,6 +669,8 @@ mod tests {
             elapsed: 1.0,
             cached: false,
             settings: Settings::new(),
+            names: Default::default(),
+            edited: false,
         }
     }
 
@@ -579,6 +682,50 @@ mod tests {
         assert!(formats::srt(&t).starts_with("1\n00:00:00,000 --> 00:00:00,900\nHello there."));
         assert!(formats::vtt(&t).contains("<v Speaker 2>Hi!"));
         assert_eq!(formats::plain_with_speakers(&t), "Speaker 1: Hello there.\n\nSpeaker 2: Hi!");
+    }
+
+    #[test]
+    fn fixes_and_names_reach_every_export_and_can_be_undone() {
+        let dir = std::env::temp_dir().join(format!("saymoth-edit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Transcripts saved before names existed still open.
+        let mut old = serde_json::to_value(sample()).unwrap();
+        old.as_object_mut().unwrap().retain(|k, _| k != "names" && k != "edited");
+        std::fs::write(dir.join("abc.json"), old.to_string()).unwrap();
+        let mut undo = vec![];
+        let export = |f: &str| formats::render(&load_from(&dir, "abc").unwrap(), f).unwrap().0;
+        let was = ["txt", "speakers", "timestamped", "srt", "vtt"].map(export);
+
+        rewrite(&dir, &mut undo, "abc", |t| {
+            let new = edit::tidy(t, 0, "Hello there.", " Hello  Tomasz. ")?;
+            edit::line(t, 0, &new);
+            Ok(())
+        })
+        .unwrap();
+        rewrite(&dir, &mut undo, "abc", |t| {
+            edit::name(t, &["2".into()], " Priya <R&D> ");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(export("txt"), "Hello Tomasz.\n\nHi!");
+        assert_eq!(export("speakers"), "Speaker 1: Hello Tomasz.\n\nPriya <R&D>: Hi!");
+        assert!(export("timestamped").contains("[Priya <R&D>] Hi!"));
+        assert!(export("srt").contains("00:00:00,000 --> 00:00:00,900\nHello Tomasz."));
+        assert!(export("vtt").contains("<v Priya &lt;R&amp;D&gt;>Hi!"));
+        assert!(load_from(&dir, "abc").unwrap().edited);
+
+        // Transcribing it again keeps the fixed one as well.
+        keep_edited(&dir, "abc").unwrap();
+        let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().len() > 30).collect();
+        assert_eq!(kept.len(), 1);
+        assert!(std::fs::read_to_string(kept[0].path()).unwrap().contains("Hello Tomasz."));
+
+        take_back(&dir, &mut undo, "abc").unwrap();
+        take_back(&dir, &mut undo, "abc").unwrap();
+        assert_eq!(["txt", "speakers", "timestamped", "srt", "vtt"].map(export), was);
+        assert!(!load_from(&dir, "abc").unwrap().edited);
+        assert!(take_back(&dir, &mut undo, "abc").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -25,6 +25,7 @@ Saymoth puts eight providers behind one interface. You paste a key once; the app
 - **Settings that match each provider:** language, speaker labels and custom words work everywhere; each provider adds its own options (models, regions, speaker counts and more). The app warns you about combinations a provider won't accept.
 - **Check connection:** a real five-second test with live progress: key found, server reached, key accepted, clip transcribed, words compared. Turn the test clip off for a free key-only check.
 - **A readable result:** speaker activity over time, talk time per speaker, confidence, and a transcript you can search, play back word by word, and click to jump to.
+- **Fix it yourself:** press Edit and click any word to correct it, or click a speaker's name to change "Speaker 1" to "Priya" everywhere. Changes show up in every export, words you didn't touch keep their timing, and you can undo.
 - **Built-in recorder:** record from any microphone, pause and resume, and send it straight to a transcript. It's written to disk as you speak, so a crash costs about a second. Noise reduction (Low, Medium, High) and volume evening make a separate copy you can compare with the original as it plays; the original is never changed.
 - **Exports:** plain text, text with speakers, timestamped text, SRT and VTT subtitles, and JSON.
 - **History and cache:** every transcript is saved locally. The same file with the same settings opens from history instead of being paid for twice.

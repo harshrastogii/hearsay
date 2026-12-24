@@ -1,5 +1,6 @@
 //! Export formats — written once, work for every provider.
 
+use crate::edit::label;
 use crate::model::{Transcript, Word};
 
 pub fn ts(seconds: f64, ms: bool, comma: bool) -> String {
@@ -15,15 +16,15 @@ pub fn ts(seconds: f64, ms: bool, comma: bool) -> String {
     }
 }
 
-fn who(sp: &Option<String>) -> String {
-    sp.as_ref().map(|s| format!("Speaker {s}")).unwrap_or_default()
+fn who(t: &Transcript, sp: &Option<String>) -> String {
+    sp.as_ref().map(|s| label(&t.names, s)).unwrap_or_default()
 }
 
 pub fn timestamped(t: &Transcript) -> String {
     t.segments
         .iter()
         .map(|s| {
-            let w = who(&s.speaker);
+            let w = who(t, &s.speaker);
             let w = if w.is_empty() { String::new() } else { format!("[{w}] ") };
             format!("[{} – {}] {w}{}", ts(s.start, false, false), ts(s.end, false, false), s.text)
         })
@@ -105,7 +106,10 @@ pub fn vtt(t: &Transcript) -> String {
     let mut out = String::from("WEBVTT\n");
     for c in cues(t) {
         let text = match &c.speaker {
-            Some(s) => format!("<v Speaker {s}>{}", wrap(&c.text)),
+            Some(s) => {
+                let name = label(&t.names, s).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+                format!("<v {name}>{}", wrap(&c.text))
+            }
             None => wrap(&c.text),
         };
         out.push_str(&format!("\n{} --> {}\n{}\n", ts(c.start, true, false), ts(c.end, true, false), text));
@@ -115,13 +119,14 @@ pub fn vtt(t: &Transcript) -> String {
 
 pub fn plain_with_speakers(t: &Transcript) -> String {
     let mut out = String::new();
-    let mut last: Option<&Option<String>> = None;
+    let mut last: Option<String> = None;
     for s in &t.segments {
-        if last != Some(&s.speaker) {
+        // By name, so a person the provider split in two reads as one.
+        let w = who(t, &s.speaker);
+        if last.as_ref() != Some(&w) {
             if !out.is_empty() {
                 out.push_str("\n\n");
             }
-            let w = who(&s.speaker);
             if !w.is_empty() {
                 out.push_str(&format!("{w}: "));
             }
@@ -129,7 +134,7 @@ pub fn plain_with_speakers(t: &Transcript) -> String {
             out.push(' ');
         }
         out.push_str(s.text.trim());
-        last = Some(&s.speaker);
+        last = Some(w);
     }
     out
 }

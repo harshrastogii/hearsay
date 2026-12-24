@@ -89,6 +89,9 @@ export interface Transcript {
   elapsed: number;
   cached: boolean;
   settings: Settings;
+  /** Names people gave the speakers: "1" → "Priya". */
+  names: Record<string, string>;
+  edited: boolean;
 }
 
 export interface HistoryItem {
