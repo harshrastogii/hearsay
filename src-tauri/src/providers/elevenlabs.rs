@@ -48,7 +48,7 @@ pub fn info() -> ProviderInfo {
             SettingDef {
                 key: "keyterms".into(),
                 label: "Custom words".into(),
-                help: "Up to 5 words each. Adds about 20% to the cost.".into(),
+                help: "Up to 5 words each. Adds about 25% to the cost.".into(),
                 kind: Kind::Terms,
                 group: "common".into(),
                 options: vec![],

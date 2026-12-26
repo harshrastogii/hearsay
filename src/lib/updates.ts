@@ -13,7 +13,7 @@ export interface AvailableUpdate {
 }
 
 export async function appVersion(): Promise<string> {
-  if (!inTauri) return "0.5.0";
+  if (!inTauri) return "0.6.0";
   const { getVersion } = await import("@tauri-apps/api/app");
   return getVersion();
 }
@@ -22,8 +22,8 @@ export async function checkForUpdate(): Promise<AvailableUpdate | null> {
   if (!inTauri) {
     if (!new URLSearchParams(window.location.search).has("update")) return null;
     return {
-      version: "0.5.0",
-      current: "0.5.0",
+      version: "0.6.0",
+      current: "0.6.0",
       notes: "Side-by-side comparison of two providers.",
       install: async (onProgress) => {
         const total = 9_800_000;

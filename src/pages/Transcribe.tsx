@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, AudioLines, FileAudio, History, Mic, Plus, RotateCcw, SlidersHorizontal, Upload, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
+import { Cost } from "../components/Cost";
 import { BackToList, FileList } from "../components/FileList";
 import { Results } from "../components/Results";
 import { SettingsPanel } from "../components/SettingsPanel";
@@ -21,7 +22,8 @@ export function TranscribePage() {
   const { provider, keys, checks, settingsFor, transcript, setTranscript, go, toast, takeFile } = useApp();
   const queue = useQueue();
   const [file, setFile] = useState<FileInfo | null>(null);
-  const [duration, setDuration] = useState<number | null>(null);
+  /** Seconds, or null if it can't be read. Undefined while it's being worked out. */
+  const [duration, setDuration] = useState<number | null>();
   const [over, setOver] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [prog, setProg] = useState<Progress | null>(null);
@@ -56,7 +58,7 @@ export function TranscribePage() {
       const [one] = all;
       if (transcript && transcript.filePath !== one.path) setTranscript(null);
       setFile(one);
-      setDuration(null);
+      setDuration(undefined);
       latest.current = one.path;
       const length = await audioLength(one.path);
       if (latest.current === one.path) setDuration(length);
@@ -98,7 +100,7 @@ export function TranscribePage() {
     setNow(Date.now()); // or the timer starts from whenever the clock last ran
     setProg({ pct: 0, stage: "read", label: "Reading file", detail: null });
     try {
-      const t = await api.transcribe(file.path, provider.id, settingsFor(provider.id), useCache, duration, setProg);
+      const t = await api.transcribe(file.path, provider.id, settingsFor(provider.id), useCache, duration ?? null, setProg);
       // Let the bar fill before the results replace it.
       await new Promise((r) => setTimeout(r, 550));
       setTranscript(t);
@@ -131,6 +133,7 @@ export function TranscribePage() {
       Tip: check the connection before a long upload <ArrowRight className="size-3.5" />
     </button>
   );
+  const cost = (lengths: (number | null)[]) => <Cost provider={provider} settings={settingsFor(provider.id)} lengths={lengths} useCache={useCache} />;
   const compact = !!transcript;
 
   return (
@@ -151,6 +154,7 @@ export function TranscribePage() {
                 key="list"
                 over={over}
                 note={note}
+                cost={cost}
                 disabled={!hasKey}
                 onAdd={async () => choose(await pickAudio(), true)}
                 onStart={() => void queue.start({ provider: provider.id, providerName: provider.name, settings: settingsFor(provider.id), useCache })}
@@ -162,22 +166,26 @@ export function TranscribePage() {
             ) : (
               <motion.div key="file" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}>
                 <div className={cx("card p-5 transition-shadow duration-200", over && "shadow-[0_0_0_2px_#161616]")}>
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                     <span className="grid size-12 place-items-center rounded-[13px] bg-good-bg text-good">
                       <FileAudio className="size-5" strokeWidth={1.7} />
                     </span>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-[180px] flex-1">
                       <div className="truncate text-[15px] font-medium">{file.name}</div>
                       <div className="num mt-1 flex items-center gap-2 text-[12px] text-ink-3">
-                        <span>{bytes(file.size)}</span>
+                        <span className="whitespace-nowrap">{bytes(file.size)}</span>
                         <span className="text-ink-4">·</span>
-                        <span>{duration != null ? clock(duration) : "reading length…"}</span>
-                        <span className="text-ink-4">·</span>
+                        {duration !== null && (
+                          <>
+                            <span className="whitespace-nowrap">{duration === undefined ? "reading length…" : clock(duration)}</span>
+                            <span className="text-ink-4">·</span>
+                          </>
+                        )}
                         <span className="uppercase">{file.ext}</span>
                       </div>
                     </div>
                     {phase !== "running" && (
-                      <>
+                      <div className="ml-auto flex items-center gap-2">
                         {compact && (
                           <Button size="sm" onClick={() => setDrawer(true)} icon={<SlidersHorizontal className="size-3.5" />}>
                             Settings
@@ -192,7 +200,7 @@ export function TranscribePage() {
                         <button aria-label="Remove file" onClick={() => { setFile(null); setTranscript(null); setPhase("idle"); setError(null); }} className="press grid size-8 place-items-center rounded-[9px] text-ink-3 hover:bg-hover hover:text-ink">
                           <X className="size-4" />
                         </button>
-                      </>
+                      </div>
                     )}
                   </div>
 
@@ -200,8 +208,9 @@ export function TranscribePage() {
                     {phase === "running" && prog ? (
                       <RunProgress key="run" prog={prog} elapsed={(now - started) / 1000} providerName={provider.name} onCancel={() => api.cancel()} />
                     ) : (
-                      <motion.div key="go" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="mt-5 flex items-center justify-between gap-4 border-t border-line pt-4">
-                        <div className="text-[12.5px] text-ink-2">
+                      <motion.div key="go" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line pt-4">
+                        <div className="flex min-w-[230px] flex-1 flex-col gap-1 text-[12.5px] text-ink-2">
+                          {duration === undefined ? <span className="py-0.5 text-[14px] text-ink-3">Working out the cost…</span> : cost([duration])}
                           {note}
                         </div>
                         <Button size="lg" variant="primary" disabled={!hasKey} onClick={start} icon={<AudioLines className="size-4" />}>

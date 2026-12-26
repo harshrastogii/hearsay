@@ -1,10 +1,10 @@
-You can now transcribe up to 3 files at once, and large files work without installing anything extra.
+You can now see roughly what a transcription will cost before you press Transcribe.
 
-- **Several files at once:** drop up to 3 recordings, or choose them together. They're transcribed one after another while you use other pages. If one fails, the rest carry on.
-- **Save all:** put all the finished transcripts into one folder, in the format you choose.
-- **Nothing else to install:** Groq, Azure and Google need large files made smaller first. The tool for that, FFmpeg, now comes with Saymoth.
-- **Fewer password questions on a Mac:** macOS can ask for your login password before Saymoth opens your saved API keys. Saymoth now explains this first, and doesn't open your keys until they're needed. You should see the question about once per update. This first time, it may appear once for each service you use. Saymoth never sees your password.
-- **Also fixed:** on a Mac, removing a saved key could fail after an update.
+- **Cost before you start:** the estimate is next to the Transcribe button, for one file or a whole list. It covers all eight providers and changes with the model and settings you pick.
+- **See how it's worked out:** click the price for the hourly rate, any extras and a link to the provider's current prices.
+- **Also fixed:** in small windows, buttons on the Transcribe page could cover the text. A file whose length couldn't be read said "reading length…" forever.
+
+It's an estimate, not a quote. It uses each provider's public prices from 25 December 2026, before tax. Free credit or a plan can make it less, and the provider charges your account directly.
 
 This version has been tried on a Mac. On Windows and Linux it passes automatic tests but hasn't been tried on a real computer, so please [report any problems](https://github.com/harshrastogii/saymoth/issues).
 

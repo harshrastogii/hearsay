@@ -14,7 +14,7 @@ const EASE = [0.23, 1, 0.32, 1] as const;
 const files = (n: number) => `${fmtInt(n)} file${n === 1 ? "" : "s"}`;
 
 /** Several files, transcribed one after another. */
-export function FileList({ over, note, disabled, onAdd, onStart }: { over: boolean; note: ReactNode; disabled: boolean; onAdd: () => void; onStart: () => void }) {
+export function FileList({ over, note, cost, disabled, onAdd, onStart }: { over: boolean; note: ReactNode; cost: (lengths: (number | null)[]) => ReactNode; disabled: boolean; onAdd: () => void; onStart: () => void }) {
   const { setTranscript, toast } = useApp();
   const { items, run, stopping, room, remove, retry, clear, stop } = useQueue();
   const totals = useTotals();
@@ -95,10 +95,13 @@ export function FileList({ over, note, disabled, onAdd, onStart }: { over: boole
                   </div>
                 </div>
               )}
-              <div className="flex min-h-11 items-center justify-between gap-4">
-                <div className="text-[12.5px] text-ink-2">
+              <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                <div className="flex min-w-[230px] flex-1 flex-col gap-1 text-[12.5px] text-ink-2">
                   {totals.waiting ? (
-                    note
+                    <>
+                      {totals.measured && cost(items.flatMap((i) => (i.state === "waiting" ? [i.duration ?? null] : [])))}
+                      {note}
+                    </>
                   ) : (
                     <span>
                       {[totals.done && `${files(totals.done)} transcribed`, totals.failed && `${totals.failed} failed`].filter(Boolean).join(", ")}.{totals.done > 0 && " Finished transcripts are in History too."}
